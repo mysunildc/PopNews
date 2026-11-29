@@ -1,0 +1,3 @@
+allowBuilds:
+  # Remotion 範本預設不執行 esbuild 的 postinstall（平台二進位檔由 optionalDependencies 提供）
+  esbuild: false

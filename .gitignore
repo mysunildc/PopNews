@@ -1,0 +1,24 @@
+# 聲音樣本與模型（個人生物特徵，不上傳）
+voice/*.wav
+voice/*.m4a
+voice/*.mp3
+voice/models/
+
+# 產出物
+output/
+work/
+logs/
+
+# 機密
+.env
+secrets/
+client_secret*.json
+token*.json
+
+# Node / Python
+node_modules/
+__pycache__/
+.venv/
+
+# 暫存截圖
+.shots/

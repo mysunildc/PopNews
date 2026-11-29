@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+// 把 pipeline 產出的 work/<日期>/script.json（＋可選的音檔 manifest）轉成 Remotion `PopNews` 的 props JSON。
+//
+// 用法：
+//   node scripts/build-props.mjs <日期>                     例：node scripts/build-props.mjs 2026-11-29
+//   node scripts/build-props.mjs <日期> --out props/x.json  指定輸出路徑
+//   node scripts/build-props.mjs <日期> --no-audio          忽略音檔，一律用字數估長度
+//   node scripts/build-props.mjs --script <script.json> [--manifest <manifest.json>] [--out <props.json>]
+//
+// 音檔 manifest 格式（work/<日期>/audio/manifest.json）：
+//   { "segments": [ { "file": "00-intro.wav", "durationSec": 3.21 }, ... ] }
+//   順序：intro、各則 story、outro；file 是相對於 manifest 所在資料夾的路徑（也可給絕對路徑）。
+// 有音檔時會把檔案複製到 video/public/audio/<日期>/，props 裡的 audioSrc 為 "audio/<日期>/<檔名>"，
+// 元件用 staticFile() 讀取。
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const VIDEO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const REPO_DIR = path.resolve(VIDEO_DIR, "..");
+const CHARS_PER_SEC = 4.3; // 沒有音檔時的估算語速（每秒中文字數）
+const MIN_SEGMENT_SEC = 1.5;
+
+const fail = (msg) => {
+  console.error(`[build-props] 錯誤：${msg}`);
+  process.exit(1);
+};
+
+// ---- 解析參數 ----
+const args = process.argv.slice(2);
+const opts = { date: null, script: null, manifest: null, out: null, noAudio: false };
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === "--script") opts.script = args[++i];
+  else if (a === "--manifest") opts.manifest = args[++i];
+  else if (a === "--out") opts.out = args[++i];
+  else if (a === "--no-audio") opts.noAudio = true;
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(a)) opts.date = a;
+  else fail(`看不懂的參數：${a}`);
+}
+if (!opts.date && !opts.script) fail("請給日期（YYYY-MM-DD）或 --script <路徑>");
+
+const scriptPath = path.resolve(
+  opts.script ?? path.join(REPO_DIR, "work", opts.date, "script.json"),
+);
+if (!fs.existsSync(scriptPath)) fail(`找不到 script.json：${scriptPath}`);
+const script = JSON.parse(fs.readFileSync(scriptPath, "utf8"));
+
+const date = opts.date ?? script.date;
+if (!date) fail("script.json 沒有 date 欄位，請用參數指定日期");
+
+// ---- 字數估長度（只算文字與數字，不算標點空白；與 src/lib/captions.ts 一致）----
+const spokenLength = (text) => (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+const estimateSec = (text) =>
+  Math.max(MIN_SEGMENT_SEC, Math.round((spokenLength(text) / CHARS_PER_SEC) * 100) / 100);
+
+// ---- 組段落 ----
+const stories = script.stories ?? [];
+const segments = [
+  { kind: "intro", narration: script.intro ?? "" },
+  ...stories.map((s) => ({
+    kind: "story",
+    headline: s.headline,
+    category: s.category,
+    keyPoints: s.key_points ?? [],
+    narration: s.narration ?? "",
+  })),
+  { kind: "outro", narration: script.outro ?? "" },
+];
+
+// ---- 音檔 manifest（可選）----
+const manifestPath = opts.noAudio
+  ? null
+  : path.resolve(
+      opts.manifest ?? path.join(path.dirname(scriptPath), "audio", "manifest.json"),
+    );
+let audioUsed = false;
+if (manifestPath && fs.existsSync(manifestPath)) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const list = manifest.segments ?? [];
+  if (list.length !== segments.length) {
+    fail(
+      `manifest 有 ${list.length} 段，但 script 需要 ${segments.length} 段（intro＋${stories.length} 則＋outro）`,
+    );
+  }
+  // 先檢查整份 manifest，全部通過才動到 public/audio/<日期>/，避免留下複製一半的資料夾
+  const plan = list.map((item, i) => {
+    if (!item.file) fail(`manifest 第 ${i + 1} 段缺 file`);
+    if (!(typeof item.durationSec === "number" && item.durationSec > 0)) {
+      fail(`manifest 第 ${i + 1} 段的 durationSec 必須是正數`);
+    }
+    const src = path.resolve(path.dirname(manifestPath), item.file);
+    if (!fs.existsSync(src)) fail(`找不到音檔：${src}`);
+    return { src, name: `${String(i).padStart(2, "0")}-${path.basename(src)}`, durationSec: item.durationSec };
+  });
+  // 複製到 public/audio/<日期>/（先清掉舊的，避免殘留）
+  const destDir = path.join(VIDEO_DIR, "public", "audio", date);
+  fs.rmSync(destDir, { recursive: true, force: true });
+  fs.mkdirSync(destDir, { recursive: true });
+  plan.forEach(({ src, name, durationSec }, i) => {
+    fs.copyFileSync(src, path.join(destDir, name));
+    segments[i].audioSrc = `audio/${date}/${name}`;
+    segments[i].durationSec = durationSec;
+  });
+  audioUsed = true;
+}
+for (const seg of segments) {
+  if (seg.durationSec === undefined) seg.durationSec = estimateSec(seg.narration);
+}
+
+// ---- 來源：依新聞順序彙整，去除完全重複的 outlet＋title ----
+const seen = new Set();
+const sources = [];
+for (const s of stories) {
+  for (const src of s.sources ?? []) {
+    const key = `${src.outlet}\u0000${src.title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    sources.push({ outlet: src.outlet, title: src.title });
+  }
+}
+
+const props = { date, title: script.video_title ?? `PopNews ${date}`, segments, sources };
+
+const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${date}.json`));
+fs.mkdirSync(path.dirname(outPath), { recursive: true });
+fs.writeFileSync(outPath, JSON.stringify(props, null, 2) + "\n", "utf8");
+
+const totalSec = segments.reduce((s, x) => s + x.durationSec, 0);
+console.log(
+  `[build-props] 已輸出 ${outPath}\n` +
+    `  段落 ${segments.length}（新聞 ${stories.length} 則）、來源 ${sources.length} 筆、` +
+    `旁白合計 ${totalSec.toFixed(1)} 秒（${audioUsed ? "依音檔長度" : `無音檔，依字數 ÷ ${CHARS_PER_SEC} 估算`}）`,
+);
