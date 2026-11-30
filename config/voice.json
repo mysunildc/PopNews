@@ -6,6 +6,6 @@
  "seed": 42,
  "top_k": 15,
  "temperature": 1.0,
- "t2s_weights_path": "",
- "vits_weights_path": ""
+ "t2s_weights_path": "GPT_weights_v2ProPlus/popnews-e15.ckpt",
+ "vits_weights_path": "SoVITS_weights_v2ProPlus/popnews_e8_s200.pth"
 }

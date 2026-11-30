@@ -33,7 +33,8 @@ def load_engine(voice: dict):
     from GPT_SoVITS.TTS_infer_pack.TTS import TTS, TTS_Config  # noqa: E402
 
     custom = {"device": "cpu", "is_half": False, "version": voice["version"]}
-    for key in ("t2s_weights_path", "vits_weights_path"):  # 微調後的模型；沒給就用預訓練模型
+    # 微調後的模型（相對於 GSV_DIR，由 voice_train.py 寫入）；沒給就用預訓練模型
+    for key in ("t2s_weights_path", "vits_weights_path"):
         if voice.get(key):
             custom[key] = voice[key]
     return TTS(TTS_Config({"custom": custom}))
@@ -52,7 +53,8 @@ def synthesize(tts, voice: dict, text: str, converter) -> tuple[int, "object"]:
         "ref_audio_path": str(ref),
         "prompt_text": to_tts_text(voice["prompt_text"], converter),
         "prompt_lang": "zh",
-        "text_split_method": "cut5",  # 依標點切句
+        # cut3＝只在句號切（整句一起生成，語調較連貫）；cut5＝每個標點都切
+        "text_split_method": voice.get("text_split_method", "cut3"),
         "batch_size": 1,
         "speed_factor": voice.get("speed_factor", 1.0),
         "seed": voice.get("seed", 42),

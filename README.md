@@ -41,8 +41,23 @@ pnpm exec remotion render PopNews ../output/2026-11-29.mp4 --props=props/2026-11
 - FFmpeg 共用程式庫：`~/tools/ffmpeg-8.1-shared`（BtbN autobuild-2026-11-28-13-45，SHA-256 已核對），torchcodec 需要。
 - 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
 - 聲音設定在 `config/voice.json`；參考音 `voice/ref.wav` 由 `voice/sample-1.wav` 0.35～7.6 秒切出。
+- 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
+
+## 微調聲音（只在補錄音後才需要重練，不是每天跑）
+
+```powershell
+$py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
+& $py pipeline/voice_train.py prepare   # voice/sample*.wav → 依停頓切句、辨識、對照 voice/朗讀稿.md 換成正確文字
+#   核對 work/voice-train/review.tsv（辨識結果 vs 採用文字），必要時直接改 list.txt
+& $py pipeline/voice_train.py train     # 官方前處理 + SoVITS 8 輪 + GPT 15 輪，完成後寫入 config/voice.json
+```
+
+- 每次都從官方底模重練，會用 `voice/` 裡全部錄音；含英文字母的句子會略過（中文前端會刪掉英文，跟聲音對不上）。
+- 模型存在 `~/tools/GPT-SoVITS/SoVITS_weights_v2ProPlus/`、`GPT_weights_v2ProPlus/`，`voice.json` 記相對路徑。
+- 2026-11-30 實測：2 分 15 秒錄音（32 句）→ SoVITS 57 分鐘、GPT 21 分鐘（CPU i5-6500）。訓練時間約與資料量成正比。
 
 ## 目前狀態
 
 - 2026-11-29：抓新聞、Claude 改寫稿子、Remotion 直式範本都已實測可用（render 一支約 3～4 分鐘）。
-- 2026-11-30：使用者錄了兩段約 87 秒的樣本；GPT-SoVITS 零樣本配音已接上，93 秒旁白在 CPU 約 3.5 分鐘，音量正規化到峰值 -1 dBFS。待使用者試聽：是否要微調模型、修正破音字（如「冠」）。YouTube 上傳與每日排程尚未做。
+- 2026-11-30：使用者錄了兩段約 87 秒的樣本；GPT-SoVITS 零樣本配音已接上，93 秒旁白在 CPU 約 3.5 分鐘，音量正規化到峰值 -1 dBFS。使用者試聽後覺得不夠像、「像外國人在唸稿」。
+- 2026-11-30：完成第一次微調（`voice_train.py`），斷句改 `cut3`。比較檔在 `output/voice-compare/`（A 零樣本逐標點切／B 零樣本整句／C 微調整句），待使用者試聽；若有效再請使用者把朗讀稿錄完（約 6～8 分鐘）重練一次。語音辨識回聽：「雲林」三版都被聽成別的詞，可能要加發音替換表。YouTube 上傳與每日排程尚未做。
