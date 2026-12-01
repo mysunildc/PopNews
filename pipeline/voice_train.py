@@ -319,8 +319,17 @@ def train() -> int:
     tmp = GSV_DIR / "TEMP"
     tmp.mkdir(exist_ok=True)
     # 推論用權重的存檔資料夾平常由 webui 啟動時建立；沒有的話訓練到最後存檔會失敗
-    for d in (f"SoVITS_weights_{VERSION}", f"GPT_weights_{VERSION}"):
+    # 同樣的輪數與資料量會產生同名權重檔，先把舊的複製到 backup-<時間>/，才能跟新模型比較或退回
+    # （用複製：訓練中途失敗時，voice.json 指的舊權重仍在原處可用）
+    stamp = time.strftime("%Y%m%d-%H%M")
+    for d, pat in ((f"SoVITS_weights_{VERSION}", f"{EXP_NAME}_e{SOVITS_EPOCHS}_s*.pth"),
+                   (f"GPT_weights_{VERSION}", f"{EXP_NAME}-e{GPT_EPOCHS}.ckpt")):
         (GSV_DIR / d).mkdir(exist_ok=True)
+        for old in (GSV_DIR / d).glob(pat):
+            backup = GSV_DIR / d / f"backup-{stamp}"
+            backup.mkdir(exist_ok=True)
+            shutil.copy2(old, backup / old.name)
+            log(f"舊權重備份：{old.name} → {backup.relative_to(GSV_DIR).as_posix()}/")
     # 4. SoVITS（音色）訓練：比照 webui open1Ba
     data = json.loads(s2_config.read_text(encoding="utf-8"))
     sovits_dir = f"SoVITS_weights_{VERSION}"
