@@ -5,7 +5,7 @@
   （檢查、修正 work/voice-train/list.txt 的逐字稿）
   ~/tools/GPT-SoVITS/.venv/Scripts/python.exe pipeline/voice_train.py train
 
-prepare：voice/sample*.wav → 語音辨識切成短句 → work/voice-train/wavs/ 與 list.txt（繁體，可人工修）
+prepare：voice/第N段.wav（沒有就用 sample*.wav）→ 語音辨識切成短句 → work/voice-train/wavs/ 與 list.txt（繁體，可人工修）
 train  ：GPT-SoVITS 官方前處理（文字、HuBERT、說話人向量、語意 token）→ SoVITS 與 GPT 訓練
          → 把新模型路徑寫進 config/voice.json
 """
@@ -41,11 +41,55 @@ PUNCT = set("，。、！？；：「」『』（）…,.!?;:()\"' \n\t—-～~"
 MATCH_OK = 0.6  # 辨識結果與朗讀稿相似度達此值，就改用稿子上的文字
 
 
-def reading_script() -> str:
-    """朗讀稿正文（--- 之後、去掉段落標題）。"""
+def section_number(text: str) -> int:
+    import cn2an
+    return int(text) if text.isdigit() else int(cn2an.cn2an(text, "smart"))
+
+
+def script_sections(with_title: bool = False) -> dict[int, str]:
+    """朗讀稿各段正文：{段號: 文字}（標題「## 第N段：…」，N 可為國字或數字）。
+
+    with_title：連標題一起（分段錄音時使用者常把標題也唸出來）。
+    """
     md = (ROOT / "voice" / "朗讀稿.md").read_text(encoding="utf-8")
     body = md.split("\n---\n", 1)[-1]
-    return "".join(ln.strip() for ln in body.splitlines() if ln.strip() and not ln.startswith("#"))
+    # 第 0 段＝第一個「第N段」標題之前的文字（舊版稿子可能沒有段落標題）
+    texts, titles, num = {0: ""}, {0: ""}, 0
+    for ln in body.splitlines():
+        m = re.match(r"#+\s*第(.+?)段", ln)
+        if m:
+            num = section_number(m.group(1))
+            if num in texts:
+                raise RuntimeError(f"朗讀稿第 {num} 段的標題出現兩次")
+            texts[num], titles[num] = "", ln.lstrip("#").strip() + "。"
+        elif ln.strip() and not ln.startswith("#"):
+            texts[num] += ln.strip()
+    # 只有標題、沒有內文的段落不算
+    return {k: (titles[k] if with_title else "") + v for k, v in texts.items() if v}
+
+
+def recordings() -> list[tuple[Path, str, str]]:
+    """要拿來訓練的錄音：[(檔案, 切段檔名前綴, 對照的稿子)]。
+
+    分段錄的「第N段.wav」只對照該段稿子；沒有分段檔才用舊的 sample*.wav 對照整份稿子。
+    """
+    sections = script_sections(with_title=True)
+    out = []
+    for f in (ROOT / "voice").glob("第*段.wav"):
+        if len(f.stem) <= 2:
+            raise RuntimeError(f"{f.name}：檔名缺段號")
+        n = section_number(f.stem[1:-1])
+        if n not in sections:
+            raise RuntimeError(f"{f.name}：朗讀稿沒有第 {n} 段")
+        if any(prefix == f"s{n:02d}" for _, prefix, _ in out):
+            raise RuntimeError(f"第 {n} 段有兩個錄音檔（例：第1段.wav 與 第一段.wav），請只留一個")
+        out.append((f, f"s{n:02d}", sections[n]))
+    if out:
+        return sorted(out, key=lambda r: r[1])
+    full = "".join(v for _, v in sorted(script_sections().items()))
+    if not full:
+        raise RuntimeError("voice/朗讀稿.md 的 --- 之後沒有稿子文字")
+    return [(f, f.stem, full) for f in sorted((ROOT / "voice").glob("sample*.wav"))]
 
 
 MAX_GAP = 20  # 兩句之間沒對到的稿子字數上限；超過視為使用者跳過沒唸
@@ -150,9 +194,9 @@ def prepare() -> int:
     if os.environ.get("POPNEWS_REUSE_ASR") and asr_file.exists():  # 只重跑對稿，不重切、不重新辨識
         clips = json.loads(asr_file.read_text(encoding="utf-8"))
     else:
-        samples = sorted((ROOT / "voice").glob("sample*.wav"))
+        samples = recordings()
         if not samples:
-            raise RuntimeError("voice/ 底下沒有 sample*.wav")
+            raise RuntimeError("voice/ 底下沒有 第N段.wav 或 sample*.wav")
         wav_dir.mkdir(parents=True, exist_ok=True)
         for old in wav_dir.glob("*.wav"):
             old.unlink()
@@ -161,7 +205,7 @@ def prepare() -> int:
         slicer = Slicer(sr=SR, threshold=-34, min_length=4000, min_interval=300, hop_size=10, max_sil_kept=500)
         model = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8", cpu_threads=4)
         clips = []
-        for sample in samples:
+        for sample, prefix, _script in samples:
             audio, _ = librosa.load(sample, sr=SR, mono=True)
             for n, (chunk, _s, _e) in enumerate(slicer.slice(audio)):
                 dur = len(chunk) / SR
@@ -170,7 +214,7 @@ def prepare() -> int:
                 peak = float(np.abs(chunk).max())
                 if peak > 0:  # webui 的音量處理：_max=0.9、alpha=0.25
                     chunk = chunk / peak * (0.9 * 0.25) + 0.75 * chunk
-                name = f"{sample.stem}_{n:03d}.wav"
+                name = f"{prefix}_{n:03d}.wav"  # ASCII 檔名，避免訓練工具處理中文路徑出錯
                 sf.write(wav_dir / name, chunk, SR, subtype="PCM_16")
                 segs, _ = model.transcribe(str(wav_dir / name), language="zh", vad_filter=False,
                                            initial_prompt="以下是台灣新聞的繁體中文句子。")
@@ -179,7 +223,17 @@ def prepare() -> int:
             log(f"{sample.name}：切完，目前 {len(clips)} 句")
         asr_file.write_text(json.dumps(clips, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    aligned = align_clips([c["asr"] for c in clips], reading_script(), OpenCC("t2s"))
+    # 同一份錄音的切段（檔名前綴相同）依序對照該錄音的稿子
+    scripts = {prefix: script for _, prefix, script in recordings()}
+    t2s, groups = OpenCC("t2s"), {}
+    for c in clips:
+        groups.setdefault(c["name"].rsplit("_", 1)[0], []).append(c)
+    clips, aligned = [], []
+    for prefix, group in groups.items():
+        if prefix not in scripts:
+            raise RuntimeError(f"asr.json 的 {prefix} 找不到對應錄音，請不設 POPNEWS_REUSE_ASR 重跑")
+        clips += group
+        aligned += align_clips([c["asr"] for c in group], scripts[prefix], t2s)
     rows, review, total = [], [], 0.0
     for c, (text, ratio) in zip(clips, aligned):
         mark = "稿" if text else "辨識"
