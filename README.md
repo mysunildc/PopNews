@@ -40,7 +40,7 @@ pnpm exec remotion render PopNews ../output/2026-11-29.mp4 --props=props/2026-11
 - 預訓練模型由官方 HuggingFace `XXXXRT/GPT-SoVITS-Pretrained` 下載。
 - FFmpeg 共用程式庫：`~/tools/ffmpeg-8.1-shared`（BtbN autobuild-2026-11-28-13-45，SHA-256 已核對），torchcodec 需要。
 - 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
-- 聲音設定在 `config/voice.json`；參考音 `voice/ref.wav` 由 `voice/sample-1.wav` 0.35～7.6 秒切出。
+- 聲音設定在 `config/voice.json`；參考音 `voice/ref-2.wav`（第一段錄音的「今天的台灣新聞…看看吧。」5 秒，取自 `work/voice-train/wavs/s01_002.wav`）；`temperature` 0.6、`top_k` 5（隨機性調低，實測咬字較穩）。舊參考音 `voice/ref.wav` 保留。
 - 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
 
 ## 微調聲音（只在補錄音後才需要重練，不是每天跑）
@@ -64,3 +64,4 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-11-30：使用者錄了兩段約 87 秒的樣本；GPT-SoVITS 零樣本配音已接上，93 秒旁白在 CPU 約 3.5 分鐘，音量正規化到峰值 -1 dBFS。使用者試聽後覺得不夠像、「像外國人在唸稿」。
 - 2026-11-30：完成第一次微調（`voice_train.py`），斷句改 `cut3`。比較檔在 `output/voice-compare/`（A 零樣本逐標點切／B 零樣本整句／C 微調整句），待使用者試聽；若有效再請使用者把朗讀稿錄完（約 6～8 分鐘）重練一次。語音辨識回聽：「雲林」三版都被聽成別的詞，可能要加發音替換表。YouTube 上傳與每日排程尚未做。
 - 2026-12-01：使用者試聽後選 C 版（微調）較像，重錄朗讀稿 14 段（約 9.4 分鐘，切成 105 句、480 秒全部對上稿子），開始第二次微調。新參考音候選 `voice/ref-2.wav`（第一段的「今天的台灣新聞…看看吧。」5 秒）。查證「雲林」唸錯不是文字前端問題（音素 `y vn2 l in2` 正確），發音替換表無效。
+- 2026-12-01：第二次微調完成（SoVITS 108 分、GPT 46 分）。比較檔 C～G（`output/voice-compare/`）用語音辨識回聽，字正確率 C 86%／D 83%／E 86%／F 78%／G 89%；採用 G（新模型＋新參考音＋temperature 0.6、top_k 5），「雲林」「來囉」都唸對，剩下的錯多是人名同音字（張嘉郡→張家俊）。使用者表示聲音已經很像。
