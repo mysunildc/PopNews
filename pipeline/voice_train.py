@@ -296,8 +296,11 @@ def train() -> int:
     s2_config = GSV_DIR / "GPT_SoVITS" / "configs" / f"s2{VERSION}.json"
     common = dict(inp_text=inp_text, inp_wav_dir=TRAIN_DIR / "wavs", exp_name=EXP_NAME, opt_dir=exp_dir)
 
-    # 1. 文字分詞與 BERT 特徵
-    run_step("1-get-text", ["GPT_SoVITS/prepare_datasets/1-get-text.py"],
+    # 1. 文字分詞與 BERT 特徵（先套台灣讀音表，跟 tts.py 推論時一致）
+    get_text = ("import sys, runpy; sys.path.insert(0, %r); import tw_pinyin; tw_pinyin.apply(); "
+                "runpy.run_path('GPT_SoVITS/prepare_datasets/1-get-text.py', run_name='__main__')"
+                % str(Path(__file__).resolve().parent))
+    run_step("1-get-text", ["-c", get_text],
              gsv_env(**common, bert_pretrained_dir=pm / "chinese-roberta-wwm-ext-large"))
     part = exp_dir / "2-name2text-0.txt"
     part.replace(exp_dir / "2-name2text.txt")

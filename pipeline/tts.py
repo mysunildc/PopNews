@@ -31,7 +31,9 @@ def load_engine(voice: dict):
     os.chdir(GSV_DIR)
     sys.path[:0] = [str(GSV_DIR), str(GSV_DIR / "GPT_SoVITS")]
     from GPT_SoVITS.TTS_infer_pack.TTS import TTS, TTS_Config  # noqa: E402
+    import tw_pinyin  # noqa: E402
 
+    log(f"台灣讀音表：改寫 {tw_pinyin.apply()} 筆（中文前端預設是大陸讀音）")
     custom = {"device": "cpu", "is_half": False, "version": voice["version"]}
     # 微調後的模型（相對於 GSV_DIR，由 voice_train.py 寫入）；沒給就用預訓練模型
     for key in ("t2s_weights_path", "vits_weights_path"):
