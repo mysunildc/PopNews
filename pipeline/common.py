@@ -1,6 +1,7 @@
 """共用：時區、工作目錄、LOG（ISO 8601 開頭，>10MB rotate，保留 7 份）。"""
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,6 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LOG_FILE = ROOT / "logs" / "popnews.log"
 MAX_LOG = 10 * 1024 * 1024
 KEEP = 6  # popnews.log.1 ~ .6，加上本檔共 7 份
+# FFmpeg 共用程式庫版（BtbN win64-gpl-shared 8.1）：torchcodec 要它的 DLL，upload 用它的 ffprobe
+FFMPEG_BIN = Path(os.environ.get("FFMPEG_SHARED_BIN", Path.home() / "tools" / "ffmpeg-8.1-shared" / "bin"))
 
 
 def run_date(argv: list[str]) -> str:

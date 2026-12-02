@@ -15,11 +15,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, log, run_date, work_dir  # noqa: E402
+from common import FFMPEG_BIN, ROOT, log, run_date, work_dir  # noqa: E402
 
 GSV_DIR = Path(os.environ.get("GSV_DIR", Path.home() / "tools" / "GPT-SoVITS"))
-# torchcodec 需要 FFmpeg 共用程式庫（BtbN win64-gpl-shared 8.1）
-FFMPEG_BIN = Path(os.environ.get("FFMPEG_SHARED_BIN", Path.home() / "tools" / "ffmpeg-8.1-shared" / "bin"))
 
 
 def load_engine(voice: dict):

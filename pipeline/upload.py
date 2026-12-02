@@ -10,12 +10,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, log, run_date, work_dir  # noqa: E402
+from common import FFMPEG_BIN, ROOT, log, run_date, work_dir  # noqa: E402
 
 SECRETS = ROOT / "secrets"
 CLIENT_FILE = SECRETS / "client_secret.json"
@@ -81,6 +82,17 @@ def build_tags(tags: list[str]) -> list[str]:
     return out
 
 
+def audio_streams(video: Path) -> int:
+    """用 ffprobe 數影片裡的音軌（曾誤傳 render 時還沒配音的無聲版）。"""
+    ffprobe = FFMPEG_BIN / "ffprobe.exe"
+    if not ffprobe.exists():
+        raise RuntimeError(f"找不到 ffprobe：{ffprobe}")
+    proc = subprocess.run([str(ffprobe), "-v", "error", "-select_streams", "a", "-show_entries",
+                           "stream=index", "-of", "csv=p=0", str(video)],
+                          capture_output=True, text=True, check=True)
+    return len(proc.stdout.split())
+
+
 def upload(day: str, privacy: str | None) -> str:
     import httplib2
     from googleapiclient.discovery import build
@@ -96,6 +108,8 @@ def upload(day: str, privacy: str | None) -> str:
     video = ROOT / "output" / f"{day}.mp4"
     if not video.exists():
         raise RuntimeError(f"找不到影片 {video}，請先 render")
+    if not audio_streams(video):
+        raise RuntimeError(f"{video.name} 沒有音軌，不上傳（是不是 render 前還沒跑 tts.py？）")
     script = json.loads((out_dir / "script.json").read_text(encoding="utf-8"))
     cfg = json.loads((ROOT / "config" / "youtube.json").read_text(encoding="utf-8"))
     privacy = privacy or cfg["privacy"]
