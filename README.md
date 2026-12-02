@@ -11,7 +11,7 @@ run_daily（Windows 工作排程器，每天一次）
 ├─[2]─ pipeline/write_script.py  claude -p（走 Claude 訂閱額度）依 config/style.md 改寫成旁白稿 → script.json
 ├─[3]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
 ├─[4]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
-└─[5]─ （待做）上傳               YouTube Data API，說明欄附新聞來源，標示 AI 合成語音
+└─[5]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
 ```
 
 ## 怎麼跑
@@ -23,9 +23,20 @@ python pipeline/write_script.py 2026-11-29   # 需要本機已登入 claude CLI�
 cd video
 node scripts/build-props.mjs 2026-11-29
 pnpm exec remotion render PopNews ../output/2026-11-29.mp4 --props=props/2026-11-29.json
+cd ..
+python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.json；測試可加 --privacy private
 ```
 
 影片 render 方式見 `video/README.md`。LOG 在 `logs/popnews.log`。
+
+## YouTube 上傳
+
+- 頻道：「台灣新聞一分鐘」（品牌帳戶，頻道 ID `UCZ6oedrqScBQtodC7jxlwPg`）。名稱「PopNews」建立時被 YouTube 拒絕。
+- Google Cloud 專案 `PopNews`，OAuth 用戶端 `popnews-uploader`（電腦版），同意畫面已發布正式版（未驗證，會出現「未經驗證」警告，自用不影響）。首頁與隱私權政策放在 `https://bugaudi.cc/popnews/`。OAuth 憑證只存在本機 `secrets/`。
+- `secrets/client_secret.json`、`secrets/token.json` 不進 git。token 失效（例如在 Google 帳戶移除授權）時重跑 `python pipeline/upload.py auth`，用頻道擁有者的 Google 帳號登入、選「台灣新聞一分鐘」頻道同意。
+- 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）、非兒童專屬、類別「新聞與政治」。上傳完把影片 ID 寫進 `work/<日期>/upload.json`，重跑不會重複上傳。
+- 配額：videos.insert 每天 100 次（官方文件 2026-12-02 查證），每天一支足夠。
+- 說明欄的網址目前不能點，要頻道完成一次性驗證（手機驗證）才會變成連結。
 
 ## 內容原則
 
@@ -68,3 +79,4 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-12-01：第二次微調完成（SoVITS 108 分、GPT 46 分）。比較檔 C～G（`output/voice-compare/`）用語音辨識回聽，字正確率 C 86%／D 83%／E 86%／F 78%／G 89%；採用 G（新模型＋新參考音＋temperature 0.6、top_k 5），「雲林」「來囉」都唸對，剩下的錯多是人名同音字（張嘉郡→張家俊）。使用者表示聲音已經很像。
 - 2026-12-01：使用者指出「游淑貞」的「淑」聲調不對 → 查出前端用大陸讀音 shū（台灣 shú），加上台灣讀音表（39 筆讀音、198 個詞取消輕聲）。試聽檔 `output/voice-compare/H-台灣讀音-前／後-*.wav`。目前模型是用大陸讀音標註訓練的，之後重練會改用台灣讀音標註。
 - 2026-12-02：用台灣讀音標註重練一次（95 句裡 10 句的標註改變，SoVITS＋GPT 約 3.3 小時）。新舊模型各合成 3 次、語音辨識回聽，字正確率都是 493/528＝93.4%，「淑」兩邊都是 3 次錯 1 次（合成每次結果略有不同，固定 seed 也一樣）；新模型唯一穩定的差別是「只差」3 次都被聽成「只查」。沒有變好，所以維持原本的模型（`config/voice.json` 不變）。新模型改名保留為 `popnews-tw-e15.ckpt`／`popnews-tw_e8_s384.pth`，試聽檔 `output/voice-compare/I-台灣標註重練-*.wav`。`voice_train.py` 訓練前會自動把同名舊權重複製到 `backup-<時間>/`。
+- 2026-12-02：使用者試聽後確認 H 版（原模型）較好。接上 YouTube 上傳：建 Google Cloud 專案與 OAuth、`bugaudi.cc/popnews/` 隱私權頁、品牌頻道「台灣新聞一分鐘」，`upload.py` 實測把 11/29 影片以私人狀態上傳成功（https://youtu.be/IBzjYtsVQo8，被認成 Shorts、AI 使用＝是）。每日排程尚未做。
