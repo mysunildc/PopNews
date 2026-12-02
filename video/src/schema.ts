@@ -18,14 +18,27 @@ export const sourceSchema = z.object({
   title: z.string(),
 });
 
+// 背景音樂：整支影片循環播放，旁白時壓低
+export const bgmSchema = z.object({
+  // public/ 底下的相對路徑，或 http(s) 網址
+  src: z.string(),
+  // 旁白時的音量（0～1）；來源卡（沒有旁白）時用 sourcesVolume
+  volume: z.number().min(0).max(1),
+  sourcesVolume: z.number().min(0).max(1),
+  // 說明欄要附的署名（CC BY 需要；CC0 可省略）
+  credit: z.string().optional(),
+});
+
 // Composition `PopNews` 的 props，由 --props 傳入
 export const popNewsSchema = z.object({
   date: z.string(),
   title: z.string(),
   segments: z.array(segmentSchema),
   sources: z.array(sourceSchema),
+  bgm: bgmSchema.optional(),
 });
 
 export type Segment = z.infer<typeof segmentSchema>;
 export type Source = z.infer<typeof sourceSchema>;
+export type Bgm = z.infer<typeof bgmSchema>;
 export type PopNewsProps = z.infer<typeof popNewsSchema>;

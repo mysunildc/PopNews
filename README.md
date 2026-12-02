@@ -51,6 +51,16 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 配額：videos.insert 每天 100 次（官方文件 2026-12-02 查證），每天一支足夠。
 - 說明欄的網址目前不能點，要頻道完成一次性驗證（手機驗證）才會變成連結。
 
+## 背景音樂
+
+- 曲目清單在 `config/bgm.json`，檔案放 `video/public/bgm/`，`build-props.mjs` 依日期輪流選一首；整支影片循環播放，旁白時音量 `volume`（0.12），來源卡時 `sources_volume`（0.35），頭尾淡入淡出。有 `credit` 的曲目，`upload.py` 會在說明欄加「背景音樂：…」。
+- 只用真實樂器實錄、可放 YouTube 的授權（CC0 優先），要在原始頁面查到錄音證據。
+- 目前兩首（2026-12-02 查證，都是 Freesound CC0）：
+  - _steef〈ukulele.wav〉：烏克麗麗指彈，頁面寫「Recorded with sansa clip」，作者標可循環。https://freesound.org/people/_steef/sounds/173122/
+  - Vassilis02〈ac. guitar loop.wav〉：木吉他，頁面寫「recorded Live on a ZOOM H5」。https://freesound.org/people/Vassilis02/sounds/565901/
+- 下載的是 Freesound 的 HQ 預覽 mp3（不用登入），用 ffmpeg `loudnorm` 統一到約 -20 LUFS（旁白約 -23 LUFS）。新增曲目也照這個響度處理。
+- 沒採用：sandib〈Ukulele in the morning〉原始音量 -49 LUFS、雜訊只低 13 dB，拉大會放大戶外雜音；公有領域古典錄音（Musopen）有被唱片公司 Content ID 誤認領的紀錄；YouTube 音樂庫無法確認是不是真樂器錄音。
+
 ## 內容原則
 
 - 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
@@ -89,9 +99,11 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-11-30：使用者錄了兩段約 87 秒的樣本；GPT-SoVITS 零樣本配音已接上，93 秒旁白在 CPU 約 3.5 分鐘，音量正規化到峰值 -1 dBFS。使用者試聽後覺得不夠像、「像外國人在唸稿」。
 - 2026-11-30：完成第一次微調（`voice_train.py`），斷句改 `cut3`。比較檔在 `output/voice-compare/`（A 零樣本逐標點切／B 零樣本整句／C 微調整句），待使用者試聽；若有效再請使用者把朗讀稿錄完（約 6～8 分鐘）重練一次。語音辨識回聽：「雲林」三版都被聽成別的詞，可能要加發音替換表。YouTube 上傳與每日排程尚未做。
 - 2026-12-02：使用者回報 11/29 測試影片沒有聲音 → 查出傳到的是 11/29 配音前 render 的無聲版（`output/2026-11-29.mp4` 只有影像軌；有聲版是 `2026-11-29-voice.mp4`）。`upload.py` 改成上傳前檢查音軌。新增 `run_daily.py` 一次跑完五步，用今天新聞實測 9.3 分鐘完成、私人上傳 https://youtu.be/nFlv3zm2GaY（有聲，平均 -25 dB）。註冊工作排程器「PopNews 每日影片」每天 07:00，手動觸發一次確認可執行（已上傳過的日期全部略過）。之後每天以公開狀態上傳（`config/youtube.json`）。
+- 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段），試聽檔 `output/bgm-test/`。
 - 2026-12-01：使用者試聽後選 C 版（微調）較像，重錄朗讀稿 14 段（約 9.4 分鐘，切成 105 句、480 秒全部對上稿子），開始第二次微調。新參考音候選 `voice/ref-2.wav`（第一段的「今天的台灣新聞…看看吧。」5 秒）。查證「雲林」唸錯不是文字前端問題（音素 `y vn2 l in2` 正確），發音替換表無效。
 - 2026-12-01：第二次微調完成（SoVITS 108 分、GPT 46 分）。比較檔 C～G（`output/voice-compare/`）用語音辨識回聽，字正確率 C 86%／D 83%／E 86%／F 78%／G 89%；採用 G（新模型＋新參考音＋temperature 0.6、top_k 5），「雲林」「來囉」都唸對，剩下的錯多是人名同音字（張嘉郡→張家俊）。使用者表示聲音已經很像。
 - 2026-12-01：使用者指出「游淑貞」的「淑」聲調不對 → 查出前端用大陸讀音 shū（台灣 shú），加上台灣讀音表（39 筆讀音、198 個詞取消輕聲）。試聽檔 `output/voice-compare/H-台灣讀音-前／後-*.wav`。目前模型是用大陸讀音標註訓練的，之後重練會改用台灣讀音標註。
 - 2026-12-02：用台灣讀音標註重練一次（95 句裡 10 句的標註改變，SoVITS＋GPT 約 3.3 小時）。新舊模型各合成 3 次、語音辨識回聽，字正確率都是 493/528＝93.4%，「淑」兩邊都是 3 次錯 1 次（合成每次結果略有不同，固定 seed 也一樣）；新模型唯一穩定的差別是「只差」3 次都被聽成「只查」。沒有變好，所以維持原本的模型（`config/voice.json` 不變）。新模型改名保留為 `popnews-tw-e15.ckpt`／`popnews-tw_e8_s384.pth`，試聽檔 `output/voice-compare/I-台灣標註重練-*.wav`。`voice_train.py` 訓練前會自動把同名舊權重複製到 `backup-<時間>/`。
 - 2026-12-02：使用者試聽後確認 H 版（原模型）較好。接上 YouTube 上傳：建 Google Cloud 專案與 OAuth、`bugaudi.cc/popnews/` 隱私權頁、品牌頻道「台灣新聞一分鐘」，`upload.py` 實測把 11/29 影片以私人狀態上傳成功（https://youtu.be/IBzjYtsVQo8，被認成 Shorts、AI 使用＝是）。每日排程尚未做。
 - 2026-12-02：使用者回報 11/29 測試影片沒有聲音 → 查出傳到的是 11/29 配音前 render 的無聲版（`output/2026-11-29.mp4` 只有影像軌；有聲版是 `2026-11-29-voice.mp4`）。`upload.py` 改成上傳前檢查音軌。新增 `run_daily.py` 一次跑完五步，用今天新聞實測 9.3 分鐘完成、私人上傳 https://youtu.be/nFlv3zm2GaY（有聲，平均 -25 dB）。註冊工作排程器「PopNews 每日影片」每天 07:00，手動觸發一次確認可執行（已上傳過的日期全部略過）。之後每天以公開狀態上傳（`config/youtube.json`）。
+- 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段），試聽檔 `output/bgm-test/`。

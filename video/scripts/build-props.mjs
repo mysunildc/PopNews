@@ -5,6 +5,7 @@
 //   node scripts/build-props.mjs <日期>                     例：node scripts/build-props.mjs 2026-11-29
 //   node scripts/build-props.mjs <日期> --out props/x.json  指定輸出路徑
 //   node scripts/build-props.mjs <日期> --no-audio          忽略音檔，一律用字數估長度
+//   node scripts/build-props.mjs <日期> --no-bgm            不加背景音樂
 //   node scripts/build-props.mjs --script <script.json> [--manifest <manifest.json>] [--out <props.json>]
 //
 // 音檔 manifest 格式（work/<日期>/audio/manifest.json）：
@@ -12,6 +13,8 @@
 //   順序：intro、各則 story、outro；file 是相對於 manifest 所在資料夾的路徑（也可給絕對路徑）。
 // 有音檔時會把檔案複製到 video/public/audio/<日期>/，props 裡的 audioSrc 為 "audio/<日期>/<檔名>"，
 // 元件用 staticFile() 讀取。
+//
+// 背景音樂：config/bgm.json 的 tracks 依日期輪流選一首（檔案放在 video/public/bgm/），沒有設定檔或清單是空的就不加。
 
 import fs from "node:fs";
 import path from "node:path";
@@ -29,13 +32,14 @@ const fail = (msg) => {
 
 // ---- 解析參數 ----
 const args = process.argv.slice(2);
-const opts = { date: null, script: null, manifest: null, out: null, noAudio: false };
+const opts = { date: null, script: null, manifest: null, out: null, noAudio: false, noBgm: false };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--script") opts.script = args[++i];
   else if (a === "--manifest") opts.manifest = args[++i];
   else if (a === "--out") opts.out = args[++i];
   else if (a === "--no-audio") opts.noAudio = true;
+  else if (a === "--no-bgm") opts.noBgm = true;
   else if (/^\d{4}-\d{2}-\d{2}$/.test(a)) opts.date = a;
   else fail(`看不懂的參數：${a}`);
 }
@@ -121,7 +125,33 @@ for (const s of stories) {
   }
 }
 
-const props = { date, title: script.video_title ?? `PopNews ${date}`, segments, sources };
+// ---- 背景音樂：依日期輪流（同一天重跑會選到同一首）----
+let bgm;
+const bgmConfigPath = path.join(REPO_DIR, "config", "bgm.json");
+if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
+  const cfg = JSON.parse(fs.readFileSync(bgmConfigPath, "utf8"));
+  const tracks = cfg.tracks ?? [];
+  if (tracks.length > 0) {
+    const dayNumber = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
+    const track = tracks[dayNumber % tracks.length];
+    const file = path.join(VIDEO_DIR, "public", "bgm", track.file);
+    if (!fs.existsSync(file)) fail(`找不到背景音樂：${file}`);
+    bgm = {
+      src: `bgm/${track.file}`,
+      volume: cfg.volume,
+      sourcesVolume: cfg.sources_volume,
+      ...(track.credit ? { credit: track.credit } : {}),
+    };
+  }
+}
+
+const props = {
+  date,
+  title: script.video_title ?? `PopNews ${date}`,
+  segments,
+  sources,
+  ...(bgm ? { bgm } : {}),
+};
 
 const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${date}.json`));
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -131,5 +161,6 @@ const totalSec = segments.reduce((s, x) => s + x.durationSec, 0);
 console.log(
   `[build-props] 已輸出 ${outPath}\n` +
     `  段落 ${segments.length}（新聞 ${stories.length} 則）、來源 ${sources.length} 筆、` +
-    `旁白合計 ${totalSec.toFixed(1)} 秒（${audioUsed ? "依音檔長度" : `無音檔，依字數 ÷ ${CHARS_PER_SEC} 估算`}）`,
+    `旁白合計 ${totalSec.toFixed(1)} 秒（${audioUsed ? "依音檔長度" : `無音檔，依字數 ÷ ${CHARS_PER_SEC} 估算`}）、` +
+    `背景音樂 ${bgm ? bgm.src : "無"}`,
 );

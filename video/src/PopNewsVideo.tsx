@@ -2,6 +2,7 @@ import { Audio } from "@remotion/media";
 import {
   AbsoluteFill,
   CalculateMetadataFunction,
+  interpolate,
   Series,
   staticFile,
   useVideoConfig,
@@ -10,7 +11,7 @@ import { Subtitles } from "./components/Subtitles";
 import { buildCaptions } from "./lib/captions";
 import { COLORS, VIDEO } from "./lib/theme";
 import { segmentFrames, sourcesFrames, totalFrames } from "./lib/timing";
-import type { PopNewsProps, Segment } from "./schema";
+import type { Bgm, PopNewsProps, Segment } from "./schema";
 import { IntroScene } from "./scenes/IntroScene";
 import { OutroScene } from "./scenes/OutroScene";
 import { SourcesScene } from "./scenes/SourcesScene";
@@ -30,6 +31,26 @@ export const calculatePopNewsMetadata: CalculateMetadataFunction<
 const resolveAudio = (src: string) =>
   /^https?:\/\//.test(src) ? src : staticFile(src.replace(/^\/+/, ""));
 
+// 背景音樂音量曲線：開頭淡入 → 旁白期間壓低 → 來源卡（沒有旁白）調高 → 片尾淡出
+const bgmVolume = (bgm: Bgm, narrationEnd: number, total: number, fps: number) => {
+  const fadeIn = Math.round(0.6 * fps);
+  const rise = Math.round(0.6 * fps);
+  const fadeOut = Math.round(1.5 * fps);
+  return (f: number) => {
+    const base =
+      f < narrationEnd
+        ? bgm.volume
+        : interpolate(f, [narrationEnd, narrationEnd + rise], [bgm.volume, bgm.sourcesVolume], {
+            extrapolateRight: "clamp",
+          });
+    const edge = Math.min(
+      interpolate(f, [0, fadeIn], [0, 1], { extrapolateRight: "clamp" }),
+      interpolate(f, [total - fadeOut, total], [1, 0], { extrapolateLeft: "clamp" }),
+    );
+    return base * edge;
+  };
+};
+
 const sceneName = (seg: Segment, storyIndex: number) => {
   if (seg.kind === "intro") return "開場";
   if (seg.kind === "outro") return "結尾";
@@ -40,13 +61,24 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
   date,
   segments,
   sources,
+  bgm,
 }) => {
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   const stories = segments.filter((s) => s.kind === "story");
+  const narrationEnd = segments.reduce((s, seg) => s + segmentFrames(seg, fps), 0);
   let storyCounter = -1;
 
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.bgTop }}>
+      {bgm ? (
+        <Audio
+          name="背景音樂"
+          src={resolveAudio(bgm.src)}
+          loop
+          loopVolumeCurveBehavior="extend"
+          volume={bgmVolume(bgm, narrationEnd, durationInFrames, fps)}
+        />
+      ) : null}
       <Series>
         {segments.map((seg, i) => {
           if (seg.kind === "story") storyCounter++;

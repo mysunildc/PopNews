@@ -1,0 +1,24 @@
+{
+ "volume": 0.12,
+ "sources_volume": 0.35,
+ "tracks": [
+  {
+   "file": "ukulele-steef.mp3",
+   "title": "ukulele.wav",
+   "artist": "_steef",
+   "instrument": "烏克麗麗指彈（實錄：Sansa Clip 錄音機）",
+   "license": "CC0 1.0",
+   "source": "https://freesound.org/people/_steef/sounds/173122/",
+   "credit": "\"ukulele.wav\" by _steef（Freesound，CC0）"
+  },
+  {
+   "file": "guitar-vassilis02.mp3",
+   "title": "ac. guitar loop.wav",
+   "artist": "Vassilis02",
+   "instrument": "木吉他（實錄：ZOOM H5）",
+   "license": "CC0 1.0",
+   "source": "https://freesound.org/people/Vassilis02/sounds/565901/",
+   "credit": "\"ac. guitar loop.wav\" by Vassilis02（Freesound，CC0）"
+  }
+ ]
+}

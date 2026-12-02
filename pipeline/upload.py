@@ -56,7 +56,15 @@ def clean(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def build_description(script: dict, cfg: dict) -> str:
+def bgm_credit(day: str) -> str:
+    """render 用的 props 裡記著當天選到的背景音樂署名（CC BY 要附；CC0 沒有）。"""
+    props = ROOT / "video" / "props" / f"{day}.json"
+    if not props.exists():
+        return ""
+    return (json.loads(props.read_text(encoding="utf-8")).get("bgm") or {}).get("credit", "")
+
+
+def build_description(script: dict, cfg: dict, credit: str = "") -> str:
     lines = [script.get("description", "").strip(), ""]
     lines.append("新聞來源：")
     seen = set()
@@ -66,6 +74,8 @@ def build_description(script: dict, cfg: dict) -> str:
                 continue
             seen.add(src["url"])
             lines.append(f"・{src['outlet']}｜{src['title']}\n  {src['url']}")
+    if credit:
+        lines += ["", f"背景音樂：{credit}"]
     lines += ["", cfg.get("disclosure", "")]
     return clean("\n".join(lines).strip(), 5000)
 
@@ -117,7 +127,7 @@ def upload(day: str, privacy: str | None) -> str:
     body = {
         "snippet": {
             "title": clean(script["video_title"], 100),
-            "description": build_description(script, cfg),
+            "description": build_description(script, cfg, bgm_credit(day)),
             "tags": build_tags(script.get("tags", []) + cfg.get("extra_tags", [])),
             "categoryId": cfg["category_id"],
             "defaultLanguage": "zh-Hant",
