@@ -1,8 +1,14 @@
-# 聲音樣本與模型（個人生物特徵，不上傳）
-voice/*.wav
-voice/*.m4a
-voice/*.mp3
-voice/models/
+# 聲音樣本與模型（個人生物特徵，不上傳）：voice/ 只留朗讀稿
+voice/**
+!voice/朗讀稿.md
+*.wav
+*.flac
+*.m4a
+*.ogg
+*.aac
+*.ckpt
+*.pth
+*.list
 
 # 產出物
 output/
@@ -11,6 +17,10 @@ logs/
 
 # 機密
 .env
+.env.*
+*credentials*.json
+cookies*
+*.har
 secrets/
 client_secret*.json
 token*.json

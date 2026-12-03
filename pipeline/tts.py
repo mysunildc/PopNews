@@ -40,8 +40,35 @@ def load_engine(voice: dict):
     return TTS(TTS_Config({"custom": custom}))
 
 
+# 只影響發音、不影響字幕的改寫。「HI! Pop News」實測（Whisper 辨識）會被唸成「Top News」：
+# 全大寫 HI 像縮寫、驚嘆號後直接接英文會吃掉 Hi；改成「Hi, Pop News!」才唸得清楚
+SPEAK_AS = {"HI! Pop News 來囉": "Hi, Pop News! 來囉"}
+
+# 固定招呼語用預錄好的一段（模型只用中文訓練，英文每次合成不穩，曾唸成「Pop Muse」）。
+# voice/greeting.wav 是「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認的版本（不進 git）；
+# 檔案不在時退回整句合成
+GREETING = "HI! Pop News 來囉，"
+GREETING_WAV = ROOT / "voice" / "greeting.wav"
+GREETING_GAP_SEC = 0.12
+
+
+def synthesize_intro(tts, voice: dict, text: str, converter) -> tuple[int, "object"]:
+    if not (text.startswith(GREETING) and GREETING_WAV.exists()):
+        return synthesize(tts, voice, text, converter)
+    import numpy as np
+    import soundfile as sf
+    greet, gsr = sf.read(GREETING_WAV, dtype="float32")
+    sr, rest = synthesize(tts, voice, text[len(GREETING):], converter)
+    if gsr != sr or greet.ndim != 1:
+        raise RuntimeError(f"{GREETING_WAV.name} 格式不符（{gsr} Hz、{greet.ndim} 聲道；需要 {sr} Hz 單聲道）")
+    gap = np.zeros(int(GREETING_GAP_SEC * sr), dtype=np.float32)
+    return sr, normalize(np.concatenate([greet, gap, rest]))
+
+
 def to_tts_text(text: str, converter) -> str:
     """GPT-SoVITS 的中文前端以簡體訓練，轉成簡體再唸（字幕仍用原本的繁體）。"""
+    for shown, spoken in SPEAK_AS.items():
+        text = text.replace(shown, spoken)
     return converter.convert(text) if converter else text
 
 
@@ -110,7 +137,8 @@ def main() -> int:
     manifest = []
     for i, (name, text) in enumerate(segments):
         t1 = time.time()
-        sr, audio = synthesize(tts, voice, text, converter)
+        speak = synthesize_intro if name == "intro" else synthesize
+        sr, audio = speak(tts, voice, text, converter)
         file = f"{i:02d}-{name}.wav"
         sf.write(audio_dir / file, audio, sr)
         dur = round(len(audio) / sr, 3)

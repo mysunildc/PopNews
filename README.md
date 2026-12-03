@@ -55,18 +55,20 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 
 - 曲目清單在 `config/bgm.json`，檔案放 `video/public/bgm/`，`build-props.mjs` 依日期輪流選一首；整支影片循環播放，旁白時音量 `volume`（0.12），來源卡時 `sources_volume`（0.35），頭尾淡入淡出。有 `credit` 的曲目，`upload.py` 會在說明欄加「背景音樂：…」。
 - 只用真實樂器實錄、可放 YouTube 的授權（CC0 優先），要在原始頁面查到錄音證據。
-- 目前兩首（2026-12-02 查證，都是 Freesound CC0）：
+- 目前 12 首（都是 Freesound CC0；前兩首 2026-12-02、後十首 2026-12-03 查證，每首的樂器與錄音器材記在 `config/bgm.json` 的 `instrument`、原始頁面在 `source`）：
   - _steef〈ukulele.wav〉：烏克麗麗指彈，頁面寫「Recorded with sansa clip」，作者標可循環。https://freesound.org/people/_steef/sounds/173122/
   - Vassilis02〈ac. guitar loop.wav〉：木吉他，頁面寫「recorded Live on a ZOOM H5」。https://freesound.org/people/Vassilis02/sounds/565901/
-- 下載的是 Freesound 的 HQ 預覽 mp3（不用登入），用 ffmpeg `loudnorm` 統一到約 -20 LUFS（旁白約 -23 LUFS）。新增曲目也照這個響度處理。
-- 沒採用：sandib〈Ukulele in the morning〉原始音量 -49 LUFS、雜訊只低 13 dB，拉大會放大戶外雜音；公有領域古典錄音（Musopen）有被唱片公司 Content ID 誤認領的紀錄；YouTube 音樂庫無法確認是不是真樂器錄音。
+  - 2026-12-03 加入：木吉他指彈（kvgarlic）、卡林巴（SamuelGremaud、iluppai）、直立鋼琴（jay_mar）、曼陀林（Jackie-makes-noiz、t-man95）、峇里島甘美朗木琴（thedialogueproject）、手風琴（isohoo、EKVelika）、烏克麗麗（SeryLis）。
+- 下載的是 Freesound 的 HQ 預覽 mp3（不用登入），用 ffmpeg 剪掉頭尾靜音、`acompressor`（-26 dB、2.5:1）輕壓動態、`loudnorm` 統一到約 -20 LUFS（旁白約 -23 LUFS）。新增曲目也照這個處理。
+- 沒採用：sandib〈Ukulele in the morning〉原始音量 -49 LUFS、雜訊只低 13 dB，拉大會放大戶外雜音；公有領域古典錄音（Musopen，以及 Freesound 上的布拉姆斯搖籃曲音樂盒、巴哈）有被唱片公司 Content ID 誤認領的風險；翻彈流行歌、混了鼓組取樣或合成器的也不用；YouTube 音樂庫無法確認是不是真樂器錄音。
 
 ## 內容原則
 
 - 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
 - 畫面只用程式產生的圖卡，不用新聞截圖（電視新聞畫面受著作權保護，見智財局函釋）。
 - 每支影片片尾與說明欄列出新聞來源。
-- 聲音樣本（`voice/*.wav`）與模型不進 git。
+- 聲音樣本（`voice/` 底下的錄音）與模型權重不進 git。
+- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認，不進 git），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
 
 ## 配音環境（本機，不進 git）
 
@@ -98,12 +100,11 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-11-29：抓新聞、Claude 改寫稿子、Remotion 直式範本都已實測可用（render 一支約 3～4 分鐘）。
 - 2026-11-30：使用者錄了兩段約 87 秒的樣本；GPT-SoVITS 零樣本配音已接上，93 秒旁白在 CPU 約 3.5 分鐘，音量正規化到峰值 -1 dBFS。使用者試聽後覺得不夠像、「像外國人在唸稿」。
 - 2026-11-30：完成第一次微調（`voice_train.py`），斷句改 `cut3`。比較檔在 `output/voice-compare/`（A 零樣本逐標點切／B 零樣本整句／C 微調整句），待使用者試聽；若有效再請使用者把朗讀稿錄完（約 6～8 分鐘）重練一次。語音辨識回聽：「雲林」三版都被聽成別的詞，可能要加發音替換表。YouTube 上傳與每日排程尚未做。
-- 2026-12-02：使用者回報 11/29 測試影片沒有聲音 → 查出傳到的是 11/29 配音前 render 的無聲版（`output/2026-11-29.mp4` 只有影像軌；有聲版是 `2026-11-29-voice.mp4`）。`upload.py` 改成上傳前檢查音軌。新增 `run_daily.py` 一次跑完五步，用今天新聞實測 9.3 分鐘完成、私人上傳 https://youtu.be/nFlv3zm2GaY（有聲，平均 -25 dB）。註冊工作排程器「PopNews 每日影片」每天 07:00，手動觸發一次確認可執行（已上傳過的日期全部略過）。之後每天以公開狀態上傳（`config/youtube.json`）。
-- 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段），試聽檔 `output/bgm-test/`。
 - 2026-12-01：使用者試聽後選 C 版（微調）較像，重錄朗讀稿 14 段（約 9.4 分鐘，切成 105 句、480 秒全部對上稿子），開始第二次微調。新參考音候選 `voice/ref-2.wav`（第一段的「今天的台灣新聞…看看吧。」5 秒）。查證「雲林」唸錯不是文字前端問題（音素 `y vn2 l in2` 正確），發音替換表無效。
 - 2026-12-01：第二次微調完成（SoVITS 108 分、GPT 46 分）。比較檔 C～G（`output/voice-compare/`）用語音辨識回聽，字正確率 C 86%／D 83%／E 86%／F 78%／G 89%；採用 G（新模型＋新參考音＋temperature 0.6、top_k 5），「雲林」「來囉」都唸對，剩下的錯多是人名同音字（張嘉郡→張家俊）。使用者表示聲音已經很像。
 - 2026-12-01：使用者指出「游淑貞」的「淑」聲調不對 → 查出前端用大陸讀音 shū（台灣 shú），加上台灣讀音表（39 筆讀音、198 個詞取消輕聲）。試聽檔 `output/voice-compare/H-台灣讀音-前／後-*.wav`。目前模型是用大陸讀音標註訓練的，之後重練會改用台灣讀音標註。
 - 2026-12-02：用台灣讀音標註重練一次（95 句裡 10 句的標註改變，SoVITS＋GPT 約 3.3 小時）。新舊模型各合成 3 次、語音辨識回聽，字正確率都是 493/528＝93.4%，「淑」兩邊都是 3 次錯 1 次（合成每次結果略有不同，固定 seed 也一樣）；新模型唯一穩定的差別是「只差」3 次都被聽成「只查」。沒有變好，所以維持原本的模型（`config/voice.json` 不變）。新模型改名保留為 `popnews-tw-e15.ckpt`／`popnews-tw_e8_s384.pth`，試聽檔 `output/voice-compare/I-台灣標註重練-*.wav`。`voice_train.py` 訓練前會自動把同名舊權重複製到 `backup-<時間>/`。
 - 2026-12-02：使用者試聽後確認 H 版（原模型）較好。接上 YouTube 上傳：建 Google Cloud 專案與 OAuth、`bugaudi.cc/popnews/` 隱私權頁、品牌頻道「台灣新聞一分鐘」，`upload.py` 實測把 11/29 影片以私人狀態上傳成功（https://youtu.be/IBzjYtsVQo8，被認成 Shorts、AI 使用＝是）。每日排程尚未做。
 - 2026-12-02：使用者回報 11/29 測試影片沒有聲音 → 查出傳到的是 11/29 配音前 render 的無聲版（`output/2026-11-29.mp4` 只有影像軌；有聲版是 `2026-11-29-voice.mp4`）。`upload.py` 改成上傳前檢查音軌。新增 `run_daily.py` 一次跑完五步，用今天新聞實測 9.3 分鐘完成、私人上傳 https://youtu.be/nFlv3zm2GaY（有聲，平均 -25 dB）。註冊工作排程器「PopNews 每日影片」每天 07:00，手動觸發一次確認可執行（已上傳過的日期全部略過）。之後每天以公開狀態上傳（`config/youtube.json`）。
-- 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段），試聽檔 `output/bgm-test/`。
+- 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段）。
+- 2026-12-03：07:00 排程第一次正式執行成功，公開上傳 https://youtu.be/kFMpo7lxpmw（烏克麗麗配樂）。再找 10 首真實樂器 CC0 配樂，使用者試聽後全部採用，共 12 首輪播；試聽檔已刪。開場白改成固定的「HI! Pop News 來囉，今天是…」。repo 公開前做過隱私檢查（帳密、聲音、權重、個資都不在歷史中），README 拿掉頻道擁有者 email 與 GCP 專案 ID。
