@@ -3,6 +3,7 @@
 來源有兩種（見 FEEDS）：
 - RSS／Atom：直接有標題、摘要、連結。
 - 新聞 sitemap（TVBS、東森沒有 RSS）：sitemap 只有標題、連結、時間，摘要另外到文章頁讀 og:description。
+- 列表頁（台視沒有 RSS，sitemap 也停更）：從即時新聞列表頁取文章連結，標題、摘要、時間都到文章頁讀。
 
 每個來源限制則數，避免單一媒體佔掉大半清單。加新來源前先看對方的 robots.txt：
 明文禁止 AI 使用或點名封鎖 Claude 的不收（2026-12-04 查證：聯合報系含經濟日報、中時、華視、報導者、Google 新聞）。
@@ -16,6 +17,7 @@ import ssl
 import sys
 import time
 import urllib.request
+from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -25,8 +27,7 @@ from common import TZ, log, run_date, work_dir
 CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "technology", "sport", "culture"]
 # （媒體、網址、最多取幾則）。沒收的原因（2026-12-04 實測）：
 # - 三立沒有 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源
-# - 台視新聞網的列表是 JavaScript 動態載入、sitemap 停在 7 月；中視網站只有節目影片頁；
-#   年代沒有新聞網站；飛碟電台的「最新消息」是電台公告
+# - 中視網站只有節目影片頁；年代沒有新聞網站；飛碟電台的「最新消息」是電台公告
 # - 自由時報、Newtalk 依使用者要求移除
 FEEDS = (
     [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 6) for c in CNA_CATEGORIES]
@@ -38,7 +39,8 @@ FEEDS = (
        ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25),
        ("中天新聞網", "https://ctinews.com/rss/google-news.xml", 30),
        ("壹電視", "https://www.nexttv.com.tw/nRSS.xml", 30),
-       ("中廣新聞網", "https://bccnews.com.tw/feed/", 10)]
+       ("中廣新聞網", "https://bccnews.com.tw/feed/", 10),
+       ("鉅亨網", "https://news.cnyes.com/rss/v1/news/category/headline", 20)]
 )
 # 新聞 sitemap：則數多（TVBS 兩天 800 則），在 24 小時內平均取樣，不是只拿最新的
 SITEMAPS = [
@@ -48,7 +50,12 @@ SITEMAPS = [
 SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/")  # sitemap 裡不要的分類
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SMNEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
-OG_DESC = re.compile(r'<meta[^>]+property="og:description"[^>]+content="([^"]*)"')
+# 列表頁：（媒體、列表頁網址們、文章連結的 regex、最多取幾則）。台視文章編號是民國日期＋流水號＋一碼英數
+LISTINGS = [
+    ("台視新聞網", [f"https://news.ttv.com.tw/realtime{page}" for page in ("", "/2", "/3")],
+     r"/news/\d{12,}[0-9A-Za-z]?", 25),
+]
+TITLE_SUFFIX = re.compile(r"\s*[-｜|]\s*台視新聞網\s*$")
 ARTICLE_DELAY_SEC = 0.5  # 讀文章頁摘要時每則間隔，不要連續猛打對方網站
 # 風傳媒 RSS 的連結是相對路徑（/11187728?utm_source=rss），文章實際在 /article/<編號>（2026-12-04 實測）
 RELATIVE_LINK_BASE = {"風傳媒": "https://www.storm.mg/article"}
@@ -121,15 +128,40 @@ def parse_feed(outlet: str, data: bytes) -> list[dict]:
     return items
 
 
-def article_summary(url: str) -> str:
-    """讀文章頁的 og:description 當摘要；讀不到就回空字串。"""
+def meta(page: str, prop: str) -> str:
+    """讀 <meta property="..." content="...">；單雙引號、大小寫都接受（台視用單引號和大寫 Property）。"""
+    found = re.search(rf"<meta[^>]+property=['\"]{re.escape(prop)}['\"][^>]+content=(['\"])(.*?)\1", page, re.I | re.S)
+    return found.group(2) if found else ""
+
+
+def article_page(url: str) -> str:
     try:
-        page = fetch(url).decode("utf-8", errors="replace")
+        return fetch(url).decode("utf-8", errors="replace")
     except Exception as exc:
         log(f"文章頁讀取失敗 {url}: {exc}")
         return ""
-    found = OG_DESC.search(page)
-    return clean(found.group(1)) if found else ""
+    finally:
+        time.sleep(ARTICLE_DELAY_SEC)
+
+
+def listing_items(outlet: str, pages: list[str], link_pattern: str, limit: int) -> list[dict]:
+    """從列表頁取文章連結（編號大的較新），平均取樣後逐篇讀標題、摘要、時間。"""
+    links: set[str] = set()
+    for page_url in pages:
+        html_text = fetch(page_url).decode("utf-8", errors="replace")
+        links.update(urljoin(page_url, path) for path in re.findall(link_pattern, html_text))
+    ordered = sorted(links, reverse=True)
+    items = []
+    for url in ordered[::max(1, len(ordered) // limit)][:limit]:
+        page = article_page(url)
+        items.append({
+            "outlet": outlet,
+            "title": TITLE_SUFFIX.sub("", clean(meta(page, "og:title"), 120)),
+            "url": url,
+            "summary": clean(meta(page, "og:description")),
+            "published": parse_time(meta(page, "article:published_time")),
+        })
+    return items
 
 
 def main() -> int:
@@ -162,9 +194,22 @@ def main() -> int:
             usable = usable[::max(1, len(usable) // limit)]
         for it in usable[:limit]:
             if is_sitemap:
-                it["summary"] = article_summary(it["url"])
-                time.sleep(ARTICLE_DELAY_SEC)
+                it["summary"] = clean(meta(article_page(it["url"]), "og:description"))
             it["published"] = it["published"].astimezone(TZ).isoformat() if it["published"] else None
+            news.append(it)
+    for outlet, pages, link_pattern, limit in LISTINGS:
+        try:
+            items = listing_items(outlet, pages, link_pattern, limit)
+            ok_feeds += 1
+        except Exception as exc:
+            log(f"來源讀取失敗 {pages[0]}: {exc}")
+            continue
+        for it in items:
+            # 列表頁混有舊文章，沒有時間的不收
+            if not it["title"] or it["url"] in seen or not it["published"] or now - it["published"] > MAX_AGE:
+                continue
+            seen.add(it["url"])
+            it["published"] = it["published"].astimezone(TZ).isoformat()
             news.append(it)
     if ok_feeds == 0 or not news:
         log("沒有取得任何新聞，停止")
@@ -175,7 +220,7 @@ def main() -> int:
     counts: dict[str, int] = {}
     for it in news:
         counts[it["outlet"]] = counts.get(it["outlet"], 0) + 1
-    log(f"取得 {len(news)} 則新聞（{ok_feeds}/{len(sources)} 個來源成功）→ {path}")
+    log(f"取得 {len(news)} 則新聞（{ok_feeds}/{len(sources) + len(LISTINGS)} 個來源成功）→ {path}")
     log("各媒體則數：" + "、".join(f"{k} {v}" for k, v in counts.items()))
     return 0
 
