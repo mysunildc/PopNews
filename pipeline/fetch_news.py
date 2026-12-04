@@ -1,6 +1,6 @@
 """抓取台灣新聞 RSS，輸出 work/<日期>/news.json。
 
-來源：中央社（多個分類）、公視（Atom）、自由時報、ETtoday、Newtalk、中央廣播電臺、科技新報。
+來源：中央社（多個分類）、公視（Atom）、ETtoday、中央廣播電臺、科技新報。
 每個 RSS 只取最新的幾則（FEEDS 第三欄），避免單一媒體佔掉大半清單。只用標準函式庫。
 """
 from __future__ import annotations
@@ -19,13 +19,12 @@ from common import TZ, log, run_date, work_dir
 
 CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "technology", "sport", "culture"]
 # （媒體、RSS 網址、最多取幾則）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，
-# 中時、TVBS、三立沒有提供 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源，所以都沒收
+# 中時、TVBS、三立沒有提供 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源，所以都沒收。
+# 自由時報、Newtalk 依使用者要求移除（2026-12-04）
 FEEDS = (
     [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 8) for c in CNA_CATEGORIES]
     + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml", 25),
-       ("自由時報", "https://news.ltn.com.tw/rss/all.xml", 40),
        ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 40),
-       ("Newtalk新聞", "https://newtalk.tw/rss/all", 40),
        ("中央廣播電臺", "https://www.rti.org.tw/rss", 40),
        ("科技新報", "https://technews.tw/feed/", 15)]
 )
