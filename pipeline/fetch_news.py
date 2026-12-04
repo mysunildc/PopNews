@@ -1,7 +1,11 @@
-"""抓取台灣新聞 RSS，輸出 work/<日期>/news.json。
+"""抓取台灣新聞，輸出 work/<日期>/news.json。只用標準函式庫。
 
-來源：中央社（多個分類）、公視（Atom）、ETtoday、中央廣播電臺、科技新報、經濟日報、遠見雜誌、風傳媒。
-每個 RSS 只取最新的幾則（FEEDS 第三欄），避免單一媒體佔掉大半清單。只用標準函式庫。
+來源有兩種（見 FEEDS）：
+- RSS／Atom：直接有標題、摘要、連結。
+- 新聞 sitemap（TVBS、東森沒有 RSS）：sitemap 只有標題、連結、時間，摘要另外到文章頁讀 og:description。
+
+每個來源限制則數，避免單一媒體佔掉大半清單。加新來源前先看對方的 robots.txt：
+明文禁止 AI 使用或點名封鎖 Claude 的不收（2026-12-04 查證：聯合報系含經濟日報、中時、華視、報導者、Google 新聞）。
 """
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ import json
 import re
 import ssl
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -18,19 +23,33 @@ from email.utils import parsedate_to_datetime
 from common import TZ, log, run_date, work_dir
 
 CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "technology", "sport", "culture"]
-# （媒體、RSS 網址、最多取幾則）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，
-# 中時、TVBS、三立沒有提供 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源，所以都沒收。
-# 自由時報、Newtalk 依使用者要求移除（2026-12-04）
+# （媒體、網址、最多取幾則）。沒收的原因（2026-12-04 實測）：
+# - 三立沒有 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源
+# - 台視新聞網的列表是 JavaScript 動態載入、sitemap 停在 7 月；中視網站只有節目影片頁；
+#   年代沒有新聞網站；飛碟電台的「最新消息」是電台公告
+# - 自由時報、Newtalk 依使用者要求移除
 FEEDS = (
-    [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 8) for c in CNA_CATEGORIES]
+    [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 6) for c in CNA_CATEGORIES]
     + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml", 25),
-       ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 40),
-       ("中央廣播電臺", "https://www.rti.org.tw/rss", 40),
+       ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 30),
+       ("中央廣播電臺", "https://www.rti.org.tw/rss", 30),
        ("科技新報", "https://technews.tw/feed/", 15),
-       ("經濟日報", "https://money.udn.com/rssfeed/news/1001/5591?ch=money", 20),
-       ("遠見雜誌", "https://www.gvm.com.tw/rss", 20),
-       ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25)]
+       ("遠見雜誌", "https://www.gvm.com.tw/rss", 15),
+       ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25),
+       ("中天新聞網", "https://ctinews.com/rss/google-news.xml", 30),
+       ("壹電視", "https://www.nexttv.com.tw/nRSS.xml", 30),
+       ("中廣新聞網", "https://bccnews.com.tw/feed/", 10)]
 )
+# 新聞 sitemap：則數多（TVBS 兩天 800 則），在 24 小時內平均取樣，不是只拿最新的
+SITEMAPS = [
+    ("TVBS新聞網", "https://news.tvbs.com.tw/sitemap/news-sitemap", 25),
+    ("東森新聞", "https://news.ebc.net.tw/sitemap/realtime.xml", 25),
+]
+SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/")  # sitemap 裡不要的分類
+SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+SMNEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
+OG_DESC = re.compile(r'<meta[^>]+property="og:description"[^>]+content="([^"]*)"')
+ARTICLE_DELAY_SEC = 0.5  # 讀文章頁摘要時每則間隔，不要連續猛打對方網站
 # 風傳媒 RSS 的連結是相對路徑（/11187728?utm_source=rss），文章實際在 /article/<編號>（2026-12-04 實測）
 RELATIVE_LINK_BASE = {"風傳媒": "https://www.storm.mg/article"}
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -38,7 +57,7 @@ UA = "Mozilla/5.0 (PopNews RSS reader)"
 MAX_AGE = timedelta(hours=24)
 
 
-def clean(text: str | None, limit: int = 200) -> str:
+def clean(text: str | None, limit: int = 150) -> str:
     text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
@@ -79,6 +98,17 @@ def parse_feed(outlet: str, data: bytes) -> list[dict]:
             "summary": clean(it.findtext("description")),
             "published": parse_time(it.findtext("pubDate")),
         })
+    for it in root.iter(f"{SM}url"):  # 新聞 sitemap（沒有摘要）
+        news = it.find(f"{SMNEWS}news")
+        if news is None:
+            continue
+        items.append({
+            "outlet": outlet,
+            "title": clean(news.findtext(f"{SMNEWS}title"), 120),
+            "url": (it.findtext(f"{SM}loc") or "").strip(),
+            "summary": "",
+            "published": parse_time(news.findtext(f"{SMNEWS}publication_date")),
+        })
     for it in root.iter(f"{ATOM}entry"):  # Atom
         link = it.find(f"{ATOM}link")
         items.append({
@@ -91,22 +121,32 @@ def parse_feed(outlet: str, data: bytes) -> list[dict]:
     return items
 
 
+def article_summary(url: str) -> str:
+    """讀文章頁的 og:description 當摘要；讀不到就回空字串。"""
+    try:
+        page = fetch(url).decode("utf-8", errors="replace")
+    except Exception as exc:
+        log(f"文章頁讀取失敗 {url}: {exc}")
+        return ""
+    found = OG_DESC.search(page)
+    return clean(found.group(1)) if found else ""
+
+
 def main() -> int:
     now = datetime.now(TZ)
     out_dir = work_dir(run_date(sys.argv), create=True)
     seen, news, ok_feeds = set(), [], 0
-    for outlet, url, limit in FEEDS:
+    sources = [(*f, False) for f in FEEDS] + [(*f, True) for f in SITEMAPS]
+    for outlet, url, limit, is_sitemap in sources:
         try:
             items = parse_feed(outlet, fetch(url))
             ok_feeds += 1
         except Exception as exc:  # 單一來源失敗不擋整體
-            log(f"RSS 讀取失敗 {url}: {exc}")
+            log(f"來源讀取失敗 {url}: {exc}")
             continue
         items.sort(key=lambda x: x["published"] or now, reverse=True)
-        taken = 0
+        usable = []
         for it in items:
-            if taken >= limit:
-                break
             if it["url"].startswith("/"):
                 base = RELATIVE_LINK_BASE.get(outlet)
                 it["url"] = base + it["url"].split("?")[0] if base else ""
@@ -114,8 +154,16 @@ def main() -> int:
                 continue
             if it["published"] and now - it["published"] > MAX_AGE:
                 continue
+            if is_sitemap and any(part in it["url"] for part in SKIP_PATHS):
+                continue
             seen.add(it["url"])
-            taken += 1
+            usable.append(it)
+        if is_sitemap:  # 平均取樣；摘要到文章頁讀
+            usable = usable[::max(1, len(usable) // limit)]
+        for it in usable[:limit]:
+            if is_sitemap:
+                it["summary"] = article_summary(it["url"])
+                time.sleep(ARTICLE_DELAY_SEC)
             it["published"] = it["published"].astimezone(TZ).isoformat() if it["published"] else None
             news.append(it)
     if ok_feeds == 0 or not news:
@@ -127,7 +175,7 @@ def main() -> int:
     counts: dict[str, int] = {}
     for it in news:
         counts[it["outlet"]] = counts.get(it["outlet"], 0) + 1
-    log(f"取得 {len(news)} 則新聞（{ok_feeds}/{len(FEEDS)} 個來源成功）→ {path}")
+    log(f"取得 {len(news)} 則新聞（{ok_feeds}/{len(sources)} 個來源成功）→ {path}")
     log("各媒體則數：" + "、".join(f"{k} {v}" for k, v in counts.items()))
     return 0
 
