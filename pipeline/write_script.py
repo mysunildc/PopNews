@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import date
 
 from common import ROOT, log, run_date, work_dir
 
@@ -48,9 +49,9 @@ SCHEMA = {
 PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是過去 24 小時台灣媒體的 RSS 新聞（JSON，含媒體、標題、網址、摘要）。
 
 任務：
-1. 挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別；同一事件被多家報導時合併成一則，並列出所有相關網址。
+1. 挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。
 2. 依照下方「旁白風格」用你自己的話改寫。**只能使用輸入摘要裡寫到的事實**，不可補充摘要以外的細節、數字、人名或推測；不逐句改寫單一篇報導，要用自己的句子重新敘述重點。
-3. 開場白由程式固定加上（打招呼＋今天日期），你不用寫；第一則 narration 直接講新聞，不要再打招呼或報日期。全部旁白（所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘。
+3. 開場白由程式固定加上（打招呼＋今天日期與星期），你不用寫；第一則 narration 直接講新聞，不要再打招呼或報日期。全部旁白（所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘。
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文，不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
@@ -80,9 +81,14 @@ def zh_date(day: str) -> str:
     return "".join(ZH_DIGITS[int(c)] for c in y) + f"年{zh_number(int(m))}月{zh_number(int(d))}日"
 
 
+def zh_weekday(day: str) -> str:
+    """2026-12-04 → 星期五。"""
+    return "星期" + "一二三四五六日"[date.fromisoformat(day).weekday()]
+
+
 def intro_text(day: str) -> str:
     """固定開場白（使用者指定的唸法），不交給模型寫。"""
-    return f"HI! Pop News 來囉，今天是{zh_date(day)}。"
+    return f"HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}。"
 
 
 def find_claude() -> str:

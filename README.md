@@ -7,7 +7,7 @@
 ```
 pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每天 07:00）
 |
-├─[1]─ pipeline/fetch_news.py    抓中央社、公視、自由時報 RSS（過去 24 小時）→ work/<日期>/news.json
+├─[1]─ pipeline/fetch_news.py    抓 7 家媒體的 RSS（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
 ├─[2]─ pipeline/write_script.py  claude -p（走 Claude 訂閱額度）依 config/style.md 改寫成旁白稿 → script.json
 ├─[3]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
 ├─[4]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
@@ -64,11 +64,13 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 
 ## 內容原則
 
+- 新聞來源是 7 家媒體的 RSS：中央社（8 個分類各取最新 8 則）、公視新聞網（25）、自由時報（40）、ETtoday新聞雲（40）、Newtalk新聞（40）、中央廣播電臺（40）、科技新報（15），每天約 260 則。每個 RSS 限制則數，避免單一媒體佔掉大半清單（原本只有三家，中央社佔六成）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，中時、TVBS、三立沒有 RSS，Yahoo 新聞的 RSS 沒標原始媒體，所以沒收。
+- 沒有外部的熱門排行：由 Claude 從清單裡挑 4 則（3～5 則），準則寫在 `write_script.py` 的 PROMPT：一般民眾最該知道、涵蓋不同類別、越多家媒體報導的事件越優先，來源盡量列不同媒體。
 - 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
 - 畫面只用程式產生的圖卡，不用新聞截圖（電視新聞畫面受著作權保護，見智財局函釋）。
 - 每支影片片尾與說明欄列出新聞來源。
 - 聲音樣本（`voice/` 底下的錄音）與模型權重不進 git。
-- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認，不進 git），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
+- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日星期五。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認，不進 git），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
 
 ## 配音環境（本機，不進 git）
 
@@ -78,6 +80,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
 - 聲音設定在 `config/voice.json`；參考音 `voice/ref-2.wav`（第一段錄音的「今天的台灣新聞…看看吧。」5 秒，取自 `work/voice-train/wavs/s01_002.wav`）；`temperature` 0.6、`top_k` 5（隨機性調低，實測咬字較穩）。舊參考音 `voice/ref.wav` 保留。
 - 台灣讀音：GPT-SoVITS 中文前端用大陸讀音（淑 shū、星期 qī、垃圾 lājī）與大陸輕聲習慣（休息 xiū xi）。`config/tw_pinyin.json` 是台灣讀音表與「取消輕聲」詞表，由 `pipeline/build_tw_pinyin.py` 到萌典（教育部辭典資料）逐一查證產生；`pipeline/tw_pinyin.py` 在合成（`tts.py`）與訓練文字前處理時套進前端。要加字詞就改 `build_tw_pinyin.py` 的候選清單後重跑。
+- 回聽重唸（2026-12-04）：`tts.py` 逐句合成，每句用 faster-whisper（`voice_check.py`）聽回文字、和稿子比對無聲調拼音；對不上或辨識信心低於 0.5 就重唸，每句最多 3 次（`voice.json` 的 `check_tries`，設 0 關閉），留分數最好的一版，結果寫在 `work/<日期>/audio/voice-check.json`。配音時間從約 3 分鐘變成約 10 分鐘。限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
 - 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
 
 ## 微調聲音（只在補錄音後才需要重練，不是每天跑）
@@ -108,3 +111,4 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-12-02：使用者回報 11/29 測試影片沒有聲音 → 查出傳到的是 11/29 配音前 render 的無聲版（`output/2026-11-29.mp4` 只有影像軌；有聲版是 `2026-11-29-voice.mp4`）。`upload.py` 改成上傳前檢查音軌。新增 `run_daily.py` 一次跑完五步，用今天新聞實測 9.3 分鐘完成、私人上傳 https://youtu.be/nFlv3zm2GaY（有聲，平均 -25 dB）。註冊工作排程器「PopNews 每日影片」每天 07:00，手動觸發一次確認可執行（已上傳過的日期全部略過）。之後每天以公開狀態上傳（`config/youtube.json`）。
 - 2026-12-02：使用者反映沒有背景音樂、有點乾 → 加上背景音樂（見「背景音樂」段）。
 - 2026-12-03：07:00 排程第一次正式執行成功，公開上傳 https://youtu.be/kFMpo7lxpmw（烏克麗麗配樂）。再找 10 首真實樂器 CC0 配樂，使用者試聽後全部採用，共 12 首輪播；試聽檔已刪。開場白改成固定的「HI! Pop News 來囉，今天是…」。repo 公開前做過隱私檢查（帳密、聲音、權重、個資都不在歷史中），README 拿掉頻道擁有者 email 與 GCP 專案 ID。
+- 2026-12-04：07:00 排程成功（https://youtu.be/aYbx5_qBXX0）。使用者回報「天氣」唸成「天起」、「WB盃」的「盃」與「第一座」的「第一」不清楚 → 查證前端拼音都正確（`t ian1 q i4`、`b ei1`、`d i4 y i1`），是合成時含糊；同一句重唸 5 次，「氣」的辨識信心 0.29～0.78、「第一座」有 1 次被聽成別的字，所以加上回聽重唸。開場白加星期幾。新聞來源由 3 家增為 7 家並限制每家則數，選稿優先多家報導的事件。

@@ -4,12 +4,17 @@
   ~/tools/GPT-SoVITS/.venv/Scripts/python.exe pipeline/tts.py <日期>
 
 輸入：work/<日期>/script.json、config/voice.json（參考音與模型設定）
-輸出：work/<日期>/audio/NN-段名.wav 與 manifest.json（video/scripts/build-props.mjs 會讀）
+輸出：work/<日期>/audio/NN-段名.wav 與 manifest.json（video/scripts/build-props.mjs 會讀）、
+      voice-check.json（每句的回聽結果：重唸幾次、哪些字仍不清楚）
+
+逐句合成，每句用語音辨識回聽（voice_check.py），不清楚就重唸、挑最好的一版。
+config/voice.json 的 check_tries 是每句最多唸幾次（預設 3；設 0 關閉回聽）。
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -52,13 +57,13 @@ GREETING_WAV = ROOT / "voice" / "greeting.wav"
 GREETING_GAP_SEC = 0.12
 
 
-def synthesize_intro(tts, voice: dict, text: str, converter) -> tuple[int, "object"]:
+def synthesize_intro(tts, voice: dict, text: str, converter, checker=None, report=None) -> tuple[int, "object"]:
     if not (text.startswith(GREETING) and GREETING_WAV.exists()):
-        return synthesize(tts, voice, text, converter)
+        return synthesize(tts, voice, text, converter, checker, report)
     import numpy as np
     import soundfile as sf
     greet, gsr = sf.read(GREETING_WAV, dtype="float32")
-    sr, rest = synthesize(tts, voice, text[len(GREETING):], converter)
+    sr, rest = synthesize(tts, voice, text[len(GREETING):], converter, checker, report)
     if gsr != sr or greet.ndim != 1:
         raise RuntimeError(f"{GREETING_WAV.name} 格式不符（{gsr} Hz、{greet.ndim} 聲道；需要 {sr} Hz 單聲道）")
     gap = np.zeros(int(GREETING_GAP_SEC * sr), dtype=np.float32)
@@ -72,25 +77,83 @@ def to_tts_text(text: str, converter) -> str:
     return converter.convert(text) if converter else text
 
 
-def synthesize(tts, voice: dict, text: str, converter) -> tuple[int, "object"]:
-    ref = ROOT / voice["ref_audio"]
+SENTENCE_GAP_SEC = 0.3  # 句間停頓，與 GPT-SoVITS 自己切句時的預設相同
+MIN_SENTENCE_CHARS = 8  # 太短的句子單獨合成容易不穩，併到前一句
+
+
+def split_sentences(text: str) -> list[str]:
+    """在全形句號、驚嘆號、問號後切開；逗號不切（整句一起生成語調較連貫）。
+    半形的 ! ? 不切，招呼語「HI! Pop News」才不會被拆開。"""
+    merged: list[str] = []
+    for part in re.split(r"(?<=[。！？])(?![」』）”])", text):  # 後面緊接下引號就不切，引號才不會落到下一句開頭
+        if not part.strip():
+            continue
+        if merged and (len(part) < MIN_SENTENCE_CHARS or len(merged[-1]) < MIN_SENTENCE_CHARS):
+            merged[-1] += part
+        else:
+            merged.append(part)
+    return merged
+
+
+def synthesize_once(tts, voice: dict, tts_text: str, prompt_text: str, seed: int) -> tuple[int, "object"]:
+    """合成一句，回傳（取樣率、未調整音量的 float32）。"""
+    import numpy as np
     inputs = {
-        "text": to_tts_text(text, converter),
+        "text": tts_text,
         "text_lang": "zh",
-        "ref_audio_path": str(ref),
-        "prompt_text": to_tts_text(voice["prompt_text"], converter),
+        "ref_audio_path": str(ROOT / voice["ref_audio"]),
+        "prompt_text": prompt_text,
         "prompt_lang": "zh",
-        # cut3＝只在句號切（整句一起生成，語調較連貫）；cut5＝每個標點都切
+        # cut3＝只在句號切；這裡已經逐句送，只是避免它再照逗號切
         "text_split_method": voice.get("text_split_method", "cut3"),
         "batch_size": 1,
         "speed_factor": voice.get("speed_factor", 1.0),
-        "seed": voice.get("seed", 42),
+        "seed": seed,
         "parallel_infer": False,
         "top_k": voice.get("top_k", 15),
         "temperature": voice.get("temperature", 1.0),
     }
     sr, audio = next(tts.run(inputs))
-    return sr, normalize(audio)
+    data = audio.astype(np.float32)
+    if audio.dtype == np.int16:
+        data /= 32768.0
+    return sr, data
+
+
+def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None) -> tuple[int, "object"]:
+    """逐句合成；有 checker 時每句回聽，分數不是 0 就重唸（最多 check_tries 次），留分數最低的一版。
+
+    report 是 list，會附加每句的 {"text", "tries", "score", "unclear"}。
+    """
+    import numpy as np
+    prompt_text = to_tts_text(voice["prompt_text"], converter)
+    seed = voice.get("seed", 42)
+    tries = max(1, voice.get("check_tries", 3)) if checker else 1
+    pieces, sr = [], 0
+    for sentence in split_sentences(text):
+        tts_text = to_tts_text(sentence, converter)
+        best = None
+        for attempt in range(tries):
+            sr, audio = synthesize_once(tts, voice, tts_text, prompt_text, seed + attempt)
+            result = {"score": 0, "unclear": []}
+            if checker:
+                try:  # 回聽出錯就當作通過，不擋配音
+                    result = checker.check(tts_text, normalize(audio), sr)
+                except Exception as exc:
+                    log(f"回聽失敗，這句不檢查：{exc!r}")
+            if best is None or result["score"] < best[1]["score"]:
+                best = (audio, result)
+            if result["score"] == 0:
+                break
+        if report is not None and checker:
+            report.append({"text": sentence, "tries": attempt + 1, "score": best[1]["score"],
+                           "unclear": best[1]["unclear"], "heard": best[1].get("heard", "")})
+        if pieces:
+            pieces.append(np.zeros(int(SENTENCE_GAP_SEC * sr), dtype=np.float32))
+        pieces.append(best[0])
+    if not pieces:
+        raise RuntimeError(f"旁白是空的，無法合成：{text!r}")
+    return sr, normalize(np.concatenate(pieces))
 
 
 PEAK_DBFS = -1.0  # 合成音量偏小（實測峰值約 -14 dBFS），每段拉到同樣的峰值
@@ -99,8 +162,6 @@ PEAK_DBFS = -1.0  # 合成音量偏小（實測峰值約 -14 dBFS），每段拉
 def normalize(audio):
     import numpy as np
     data = audio.astype(np.float32)
-    if audio.dtype == np.int16:
-        data /= 32768.0
     peak = float(np.max(np.abs(data))) if data.size else 0.0
     if peak > 0:
         data *= (10 ** (PEAK_DBFS / 20)) / peak
@@ -132,21 +193,39 @@ def main() -> int:
     tts = load_engine(voice)
     log(f"GPT-SoVITS 模型載入完成（{voice['version']}），{time.time() - t0:.0f} 秒")
 
+    checker = None
+    if voice.get("check_tries", 3) > 0:
+        try:  # 回聽只是加分，載不起來就照舊合成，不擋每日排程
+            from voice_check import Checker
+            checker = Checker()
+        except Exception as exc:
+            log(f"回聽檢查無法啟用，直接合成：{exc!r}")
+
     audio_dir = out_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
-    manifest = []
+    manifest, checks = [], {}
     for i, (name, text) in enumerate(segments):
         t1 = time.time()
         speak = synthesize_intro if name == "intro" else synthesize
-        sr, audio = speak(tts, voice, text, converter)
+        report: list[dict] = []
+        sr, audio = speak(tts, voice, text, converter, checker, report)
         file = f"{i:02d}-{name}.wav"
         sf.write(audio_dir / file, audio, sr)
         dur = round(len(audio) / sr, 3)
         manifest.append({"file": file, "durationSec": dur})
-        log(f"合成 {file}：{len(text)} 字 → {dur} 秒（耗時 {time.time() - t1:.0f} 秒）")
+        checks[file] = report
+        note = ""
+        if checker:
+            retried = sum(r["tries"] > 1 for r in report)
+            unclear = [u for r in report for u in r["unclear"]]
+            note = f"；重唸 {retried} 句；" + ("仍不清楚：" + "、".join(unclear) if unclear else "回聽都對")
+        log(f"合成 {file}：{len(text)} 字 → {dur} 秒（耗時 {time.time() - t1:.0f} 秒{note}）")
 
     (audio_dir / "manifest.json").write_text(
         json.dumps({"segments": manifest}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if checker:
+        (audio_dir / "voice-check.json").write_text(
+            json.dumps(checks, ensure_ascii=False, indent=1), encoding="utf-8")
     log(f"配音完成：{len(manifest)} 段，共 {sum(m['durationSec'] for m in manifest):.1f} 秒，總耗時 {time.time() - t0:.0f} 秒")
     return 0
 

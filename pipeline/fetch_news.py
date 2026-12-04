@@ -1,6 +1,7 @@
 """抓取台灣新聞 RSS，輸出 work/<日期>/news.json。
 
-來源：中央社（多個分類）、公視（Atom）、自由時報。只用標準函式庫。
+來源：中央社（多個分類）、公視（Atom）、自由時報、ETtoday、Newtalk、中央廣播電臺、科技新報。
+每個 RSS 只取最新的幾則（FEEDS 第三欄），避免單一媒體佔掉大半清單。只用標準函式庫。
 """
 from __future__ import annotations
 
@@ -17,17 +18,23 @@ from email.utils import parsedate_to_datetime
 from common import TZ, log, run_date, work_dir
 
 CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "technology", "sport", "culture"]
+# （媒體、RSS 網址、最多取幾則）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，
+# 中時、TVBS、三立沒有提供 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源，所以都沒收
 FEEDS = (
-    [("中央社", f"https://feeds.feedburner.com/rsscna/{c}") for c in CNA_CATEGORIES]
-    + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml"),
-       ("自由時報", "https://news.ltn.com.tw/rss/all.xml")]
+    [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 8) for c in CNA_CATEGORIES]
+    + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml", 25),
+       ("自由時報", "https://news.ltn.com.tw/rss/all.xml", 40),
+       ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 40),
+       ("Newtalk新聞", "https://newtalk.tw/rss/all", 40),
+       ("中央廣播電臺", "https://www.rti.org.tw/rss", 40),
+       ("科技新報", "https://technews.tw/feed/", 15)]
 )
 ATOM = "{http://www.w3.org/2005/Atom}"
 UA = "Mozilla/5.0 (PopNews RSS reader)"
 MAX_AGE = timedelta(hours=24)
 
 
-def clean(text: str | None, limit: int = 300) -> str:
+def clean(text: str | None, limit: int = 200) -> str:
     text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
@@ -84,19 +91,24 @@ def main() -> int:
     now = datetime.now(TZ)
     out_dir = work_dir(run_date(sys.argv), create=True)
     seen, news, ok_feeds = set(), [], 0
-    for outlet, url in FEEDS:
+    for outlet, url, limit in FEEDS:
         try:
             items = parse_feed(outlet, fetch(url))
             ok_feeds += 1
         except Exception as exc:  # 單一來源失敗不擋整體
             log(f"RSS 讀取失敗 {url}: {exc}")
             continue
+        items.sort(key=lambda x: x["published"] or now, reverse=True)
+        taken = 0
         for it in items:
+            if taken >= limit:
+                break
             if not it["url"] or not it["title"] or it["url"] in seen:
                 continue
             if it["published"] and now - it["published"] > MAX_AGE:
                 continue
             seen.add(it["url"])
+            taken += 1
             it["published"] = it["published"].astimezone(TZ).isoformat() if it["published"] else None
             news.append(it)
     if ok_feeds == 0 or not news:
@@ -105,7 +117,11 @@ def main() -> int:
     news.sort(key=lambda x: x["published"] or "", reverse=True)
     path = out_dir / "news.json"
     path.write_text(json.dumps(news, ensure_ascii=False, indent=1), encoding="utf-8")
+    counts: dict[str, int] = {}
+    for it in news:
+        counts[it["outlet"]] = counts.get(it["outlet"], 0) + 1
     log(f"取得 {len(news)} 則新聞（{ok_feeds}/{len(FEEDS)} 個來源成功）→ {path}")
+    log("各媒體則數：" + "、".join(f"{k} {v}" for k, v in counts.items()))
     return 0
 
 
