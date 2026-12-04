@@ -7,7 +7,7 @@
 ```
 pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每天 07:00）
 |
-├─[1]─ pipeline/fetch_news.py    抓 5 家媒體的 RSS（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
+├─[1]─ pipeline/fetch_news.py    抓 8 家媒體的 RSS（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
 ├─[2]─ pipeline/write_script.py  claude -p（走 Claude 訂閱額度）依 config/style.md 改寫成旁白稿 → script.json
 ├─[3]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
 ├─[4]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
@@ -64,7 +64,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 
 ## 內容原則
 
-- 新聞來源是 5 家媒體的 RSS：中央社（8 個分類各取最新 8 則）、公視新聞網（25）、ETtoday新聞雲（40）、中央廣播電臺（40）、科技新報（15），每天約 180 則；自由時報、Newtalk 依使用者要求於 2026-12-04 移除。每個 RSS 限制則數，避免單一媒體佔掉大半清單（原本只有三家，中央社佔六成）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，中時、TVBS、三立沒有 RSS，Yahoo 新聞的 RSS 沒標原始媒體，所以沒收。
+- 新聞來源是 8 家媒體的 RSS：中央社（8 個分類各取最新 8 則）、公視新聞網（25）、ETtoday新聞雲（40）、中央廣播電臺（40）、科技新報（15）、經濟日報（20）、遠見雜誌（20）、風傳媒（25），每天約 240 則；自由時報、Newtalk 依使用者要求於 2026-12-04 移除。每個 RSS 限制則數，避免單一媒體佔掉大半清單（原本只有三家，中央社佔六成）。2026-12-04 實測：聯合新聞網的 RSS 內容是空的，中時、TVBS、三立沒有 RSS，Yahoo 新聞的 RSS 沒標原始媒體，所以沒收。
 - 沒有外部的熱門排行：由 Claude 從清單裡挑 4 則（3～5 則），準則寫在 `write_script.py` 的 PROMPT：一般民眾最該知道、涵蓋不同類別、越多家媒體報導的事件越優先，來源盡量列不同媒體。
 - 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
 - 畫面只用程式產生的圖卡，不用新聞截圖（電視新聞畫面受著作權保護，見智財局函釋）。

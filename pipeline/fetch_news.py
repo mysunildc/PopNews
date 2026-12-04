@@ -1,6 +1,6 @@
 """抓取台灣新聞 RSS，輸出 work/<日期>/news.json。
 
-來源：中央社（多個分類）、公視（Atom）、ETtoday、中央廣播電臺、科技新報。
+來源：中央社（多個分類）、公視（Atom）、ETtoday、中央廣播電臺、科技新報、經濟日報、遠見雜誌、風傳媒。
 每個 RSS 只取最新的幾則（FEEDS 第三欄），避免單一媒體佔掉大半清單。只用標準函式庫。
 """
 from __future__ import annotations
@@ -26,7 +26,10 @@ FEEDS = (
     + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml", 25),
        ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 40),
        ("中央廣播電臺", "https://www.rti.org.tw/rss", 40),
-       ("科技新報", "https://technews.tw/feed/", 15)]
+       ("科技新報", "https://technews.tw/feed/", 15),
+       ("經濟日報", "https://money.udn.com/rssfeed/news/1001/5591?ch=money", 20),
+       ("遠見雜誌", "https://www.gvm.com.tw/rss", 20),
+       ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25)]
 )
 ATOM = "{http://www.w3.org/2005/Atom}"
 UA = "Mozilla/5.0 (PopNews RSS reader)"
