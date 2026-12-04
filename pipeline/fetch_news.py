@@ -31,6 +31,8 @@ FEEDS = (
        ("遠見雜誌", "https://www.gvm.com.tw/rss", 20),
        ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25)]
 )
+# 風傳媒 RSS 的連結是相對路徑（/11187728?utm_source=rss），文章實際在 /article/<編號>（2026-12-04 實測）
+RELATIVE_LINK_BASE = {"風傳媒": "https://www.storm.mg/article"}
 ATOM = "{http://www.w3.org/2005/Atom}"
 UA = "Mozilla/5.0 (PopNews RSS reader)"
 MAX_AGE = timedelta(hours=24)
@@ -105,6 +107,9 @@ def main() -> int:
         for it in items:
             if taken >= limit:
                 break
+            if it["url"].startswith("/"):
+                base = RELATIVE_LINK_BASE.get(outlet)
+                it["url"] = base + it["url"].split("?")[0] if base else ""
             if not it["url"] or not it["title"] or it["url"] in seen:
                 continue
             if it["published"] and now - it["published"] > MAX_AGE:
