@@ -6,7 +6,8 @@
 - 列表頁（台視沒有 RSS，sitemap 也停更）：從即時新聞列表頁取文章連結，標題、摘要、時間都到文章頁讀。
 
 每個來源限制則數，避免單一媒體佔掉大半清單。加新來源前先看對方的 robots.txt：
-明文禁止 AI 使用或點名封鎖 Claude 的不收（2026-12-04 查證：聯合報系含經濟日報、中時、華視、報導者、Google 新聞）。
+明文禁止 AI 使用或點名封鎖 Claude 的不收（2026-12-04 查證：聯合新聞網、中時、華視、報導者、Google 新聞）。
+例外：經濟日報同屬聯合報系、robots.txt 同樣禁止 AI 使用，使用者知情後仍指定加回（2026-12-04）。
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ FEEDS = (
        ("ETtoday新聞雲", "https://feeds.feedburner.com/ettoday/realtime", 30),
        ("中央廣播電臺", "https://www.rti.org.tw/rss", 30),
        ("科技新報", "https://technews.tw/feed/", 15),
+       ("經濟日報", "https://money.udn.com/rssfeed/news/1001/5591?ch=money", 20),
        ("遠見雜誌", "https://www.gvm.com.tw/rss", 15),
        ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25),
        ("中天新聞網", "https://ctinews.com/rss/google-news.xml", 30),
