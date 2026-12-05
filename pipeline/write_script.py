@@ -25,7 +25,8 @@ SCHEMA = {
     "additionalProperties": False,
     "required": ["video_title", "stories", "outro", "description", "tags"],
     "properties": {
-        "video_title": {"type": "string", "description": "YouTube 標題，40 字內，不含 hashtag"},
+        "video_title": {"type": "string", "description": "YouTube 標題的新聞部分，30 字內，用頓號串起二到三則重點；"
+                        "不含 hashtag、不要寫 PopNews 與日期（程式會自動在前面加上「PopNews 年/月/日｜」）"},
         "stories": {
             "type": "array", "minItems": 3, "maxItems": 5,
             "items": {
@@ -104,6 +105,16 @@ def zh_weekday(day: str) -> str:
 def intro_text(day: str) -> str:
     """固定開場白（使用者指定的唸法），不交給模型寫。"""
     return f"HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}。"
+
+
+# 模型自己加在標題前後的「PopNews 12/5｜」「｜PopNews」；拿掉後由程式統一加
+TITLE_TAG = re.compile(r"^\s*PopNews[\s\d/／.-]*[｜|]\s*|\s*[｜|]\s*PopNews[\s\d/／.-]*$", re.IGNORECASE)
+
+
+def video_title(day: str, raw: str) -> str:
+    """固定的標題開頭（使用者指定，2026-12-05）：PopNews 2026/12/5｜台積電…"""
+    y, m, d = (int(x) for x in day.split("-"))
+    return f"PopNews {y}/{m}/{d}｜{TITLE_TAG.sub('', raw).strip()}"
 
 
 def find_claude() -> str:
@@ -187,6 +198,7 @@ def main() -> int:
     log(f"呼叫 claude -p（model={MODEL}），輸入 {len(news)} 則新聞")
     script = attach_sources(run_claude(prompt), news)
     script = {"intro": intro_text(out_dir.name), **script, "date": out_dir.name}
+    script["video_title"] = video_title(out_dir.name, script["video_title"])
     path = out_dir / "script.json"
     path.write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
     chars = sum(len(s) for s in [script["intro"], script["outro"], *(x["narration"] for x in script["stories"])])
