@@ -169,6 +169,22 @@ def normalize(audio):
     return data
 
 
+HUM_HIGHPASS_HZ = 100       # 這以下幾乎沒有人聲，只有哼聲
+HUM_NOTCH_HZ = (120, 180)   # 60 Hz 的倍頻，落在人聲範圍內，用很窄的陷波只挖掉那一條
+HUM_NOTCH_Q = 30
+
+
+def dehum(audio, sr: int):
+    """濾掉電源哼聲。訓練用的錄音帶著 60 Hz 哼聲（安靜處約 -47 dBFS，實測 2026-12-05），
+    模型照樣學了進去；句間停頓又是全靜音，哼聲一開一關聽起來像雜音。"""
+    from scipy import signal
+    out = signal.sosfiltfilt(signal.butter(4, HUM_HIGHPASS_HZ, "highpass", fs=sr, output="sos"), audio)
+    for hz in HUM_NOTCH_HZ:
+        b, a = signal.iirnotch(hz, HUM_NOTCH_Q, fs=sr)
+        out = signal.filtfilt(b, a, out)
+    return out.astype("float32")
+
+
 def main() -> int:
     day = run_date(sys.argv)
     out_dir = work_dir(day)
@@ -210,6 +226,7 @@ def main() -> int:
         speak = synthesize_intro if name == "intro" else synthesize
         report: list[dict] = []
         sr, audio = speak(tts, voice, text, converter, checker, report)
+        audio = normalize(dehum(audio, sr))
         file = f"{i:02d}-{name}.wav"
         sf.write(audio_dir / file, audio, sr)
         dur = round(len(audio) / sr, 3)
