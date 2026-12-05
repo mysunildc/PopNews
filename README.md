@@ -50,7 +50,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - `secrets/client_secret.json`、`secrets/token.json` 不進 git。token 失效（例如在 Google 帳戶移除授權）時重跑 `python pipeline/upload.py auth`，用頻道擁有者的 Google 帳號登入、選「台灣新聞一分鐘」頻道同意。
 - 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）、非兒童專屬、類別「新聞與政治」。上傳完把影片 ID 寫進 `work/<日期>/upload.json`，重跑不會重複上傳。
 - 配額：videos.insert 每天 100 次（官方文件 2026-12-02 查證），每天一支足夠。
-- 說明欄的網址目前不能點，要頻道完成一次性驗證（手機驗證）才會變成連結。
+- 頻道已在 2026-12-05 完成手機驗證，「中階功能」已啟用（自訂縮圖、超過 15 分鐘的影片、直播）。說明欄網址是否已變成可點的連結還沒確認。「進階功能」仍是「符合資格」，要另外通過進階驗證才會啟用。
 - 頻道設定用自動化 Chrome（已登入頻道擁有者帳號，`--remote-debugging-port=9222`）加 Playwright `connect_over_cdp` 操作 YouTube Studio；YouTube Data API 不能換頭像。
 - 營利（YouTube 合作夥伴計畫）門檻：1,000 位訂閱，加上 365 天內 4,000 小時觀看或 90 天內 1,000 萬次 Shorts 觀看（2026-12-05 讀 Studio 營利頁）。居住國家已設為台灣、已開啟「符合資格時通知」。達標後還要過營利政策審查：照同一範本大量產生、只唸 AI 稿子的內容，以及大量使用別人的照片影片，都可能被判定不符。
 
