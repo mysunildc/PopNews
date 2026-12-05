@@ -64,7 +64,17 @@ def bgm_credit(day: str) -> str:
     return (json.loads(props.read_text(encoding="utf-8")).get("bgm") or {}).get("credit", "")
 
 
-def build_description(script: dict, cfg: dict, credit: str = "") -> str:
+def image_credits(day: str) -> list[str]:
+    """影片裡用到的新聞照片出處（fetch_images.py 產生的 images.json）。"""
+    file = work_dir(day) / "images.json"
+    if not file.exists():
+        return []
+    images = json.loads(file.read_text(encoding="utf-8"))
+    return [f"・第 {key.removeprefix('story')} 則：{img['outlet']}（擷取部分畫面）\n  {img['url']}"
+            for key, img in sorted(images.items(), key=lambda kv: int(kv[0].removeprefix("story")))]
+
+
+def build_description(script: dict, cfg: dict, credit: str = "", images: list[str] | None = None) -> str:
     lines = [script.get("description", "").strip(), ""]
     lines.append("新聞來源：")
     seen = set()
@@ -74,6 +84,8 @@ def build_description(script: dict, cfg: dict, credit: str = "") -> str:
                 continue
             seen.add(src["url"])
             lines.append(f"・{src['outlet']}｜{src['title']}\n  {src['url']}")
+    if images:
+        lines += ["", "圖片來源：", *images]
     if credit:
         lines += ["", f"背景音樂：{credit}"]
     lines += ["", cfg.get("disclosure", "")]
@@ -127,7 +139,7 @@ def upload(day: str, privacy: str | None) -> str:
     body = {
         "snippet": {
             "title": clean(script["video_title"], 100),
-            "description": build_description(script, cfg, bgm_credit(day)),
+            "description": build_description(script, cfg, bgm_credit(day), image_credits(day)),
             "tags": build_tags(script.get("tags", []) + cfg.get("extra_tags", [])),
             "categoryId": cfg["category_id"],
             "defaultLanguage": "zh-Hant",

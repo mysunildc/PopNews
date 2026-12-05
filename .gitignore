@@ -32,3 +32,6 @@ __pycache__/
 
 # 暫存截圖
 .shots/
+
+# 每天抓的新聞照片（別人的著作，不進 git）
+video/public/images/

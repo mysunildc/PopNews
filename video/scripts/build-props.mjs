@@ -14,6 +14,9 @@
 // 有音檔時會把檔案複製到 video/public/audio/<日期>/，props 裡的 audioSrc 為 "audio/<日期>/<檔名>"，
 // 元件用 staticFile() 讀取。
 //
+// 新聞照片：work/<日期>/images.json（pipeline/fetch_images.py 產生）有哪幾則就放哪幾則，
+// 檔案複製到 video/public/images/<日期>/；--no-images 可關閉。
+//
 // 背景音樂：config/bgm.json 的 tracks 依日期輪流選一首（檔案放在 video/public/bgm/），沒有設定檔或清單是空的就不加。
 
 import fs from "node:fs";
@@ -32,7 +35,7 @@ const fail = (msg) => {
 
 // ---- 解析參數 ----
 const args = process.argv.slice(2);
-const opts = { date: null, script: null, manifest: null, out: null, noAudio: false, noBgm: false };
+const opts = { date: null, script: null, manifest: null, out: null, noAudio: false, noBgm: false, noImages: false };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--script") opts.script = args[++i];
@@ -40,6 +43,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--out") opts.out = args[++i];
   else if (a === "--no-audio") opts.noAudio = true;
   else if (a === "--no-bgm") opts.noBgm = true;
+  else if (a === "--no-images") opts.noImages = true;
   else if (/^\d{4}-\d{2}-\d{2}$/.test(a)) opts.date = a;
   else fail(`看不懂的參數：${a}`);
 }
@@ -113,6 +117,27 @@ for (const seg of segments) {
   if (seg.durationSec === undefined) seg.durationSec = estimateSec(seg.narration);
 }
 
+// ---- 新聞照片（可選）----
+const imagesPath = path.join(path.dirname(scriptPath), "images.json");
+let imageCount = 0;
+if (!opts.noImages && fs.existsSync(imagesPath)) {
+  const images = JSON.parse(fs.readFileSync(imagesPath, "utf8"));
+  const destDir = path.join(VIDEO_DIR, "public", "images", date);
+  fs.rmSync(destDir, { recursive: true, force: true });
+  stories.forEach((_, i) => {
+    const img = images[`story${i + 1}`];
+    if (!img?.file) return;
+    const src = path.resolve(path.dirname(imagesPath), img.file);
+    if (!fs.existsSync(src)) return;
+    fs.mkdirSync(destDir, { recursive: true });
+    fs.copyFileSync(src, path.join(destDir, path.basename(src)));
+    const seg = segments[i + 1]; // segments[0] 是開場
+    seg.imageSrc = `images/${date}/${path.basename(src)}`;
+    seg.imageCredit = img.outlet;
+    imageCount++;
+  });
+}
+
 // ---- 來源：依新聞順序彙整，去除完全重複的 outlet＋title ----
 const seen = new Set();
 const sources = [];
@@ -162,5 +187,5 @@ console.log(
   `[build-props] 已輸出 ${outPath}\n` +
     `  段落 ${segments.length}（新聞 ${stories.length} 則）、來源 ${sources.length} 筆、` +
     `旁白合計 ${totalSec.toFixed(1)} 秒（${audioUsed ? "依音檔長度" : `無音檔，依字數 ÷ ${CHARS_PER_SEC} 估算`}）、` +
-    `背景音樂 ${bgm ? bgm.src : "無"}`,
+    `照片 ${imageCount} 張、背景音樂 ${bgm ? bgm.src : "無"}`,
 );

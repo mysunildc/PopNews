@@ -1,4 +1,4 @@
-import { AbsoluteFill, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, staticFile, useVideoConfig } from "remotion";
 import { Background } from "../components/Background";
 import { BrandBar } from "../components/BrandBar";
 import { CategoryIcon } from "../components/CategoryIcon";
@@ -90,6 +90,44 @@ const KeyPoint: React.FC<{ index: number; text: string; color: string }> = ({
   </div>
 );
 
+// 新聞照片卡：照片只取原圖的一部分（pipeline/fetch_images.py 已裁好），右下角標出處
+const PHOTO_HEIGHT = 400;
+const Photo: React.FC<{ src: string; credit?: string; color: string }> = ({ src, credit, color }) => (
+  <div
+    style={{
+      position: "relative",
+      width: "100%",
+      height: PHOTO_HEIGHT,
+      borderRadius: 26,
+      overflow: "hidden",
+      border: `2px solid ${COLORS.cardBorder}`,
+      borderBottom: `8px solid ${color}`,
+    }}
+  >
+    <Img
+      src={/^https?:/.test(src) ? src : staticFile(src)}
+      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+    />
+    {credit ? (
+      <div
+        style={{
+          position: "absolute",
+          right: 0,
+          bottom: 0,
+          padding: "6px 18px",
+          borderTopLeftRadius: 16,
+          backgroundColor: "rgba(10,15,31,0.78)",
+          color: COLORS.text,
+          fontSize: 28,
+          fontWeight: 600,
+        }}
+      >
+        圖片來源：{credit}
+      </div>
+    ) : null}
+  </div>
+);
+
 export const StoryScene: React.FC<{
   segment: Segment;
   index: number;
@@ -99,7 +137,9 @@ export const StoryScene: React.FC<{
 }> = ({ segment, index, total, date, durationInFrames }) => {
   const { fps } = useVideoConfig();
   const color = categoryColor(segment.category);
-  const keyPoints = segment.keyPoints ?? [];
+  // 有照片時版面較擠，重點字卡只放前兩張
+  const hasPhoto = Boolean(segment.imageSrc);
+  const keyPoints = (segment.keyPoints ?? []).slice(0, hasPhoto ? 2 : 3);
 
   // 重點字卡依序進場：第一張在 0.9 秒，其餘平均分布在段落前 65% 的時間內
   const firstAt = Math.round(0.9 * fps);
@@ -122,7 +162,7 @@ export const StoryScene: React.FC<{
           height: CONTENT_BOTTOM - 250,
           display: "flex",
           flexDirection: "column",
-          gap: 40,
+          gap: hasPhoto ? 28 : 40,
         }}
       >
         <Enter delay={0} distance={24}>
@@ -162,6 +202,11 @@ export const StoryScene: React.FC<{
         <Enter delay={Math.round(0.15 * fps)}>
           <Headline text={segment.headline ?? ""} />
         </Enter>
+        {segment.imageSrc ? (
+          <Enter delay={Math.round(0.3 * fps)}>
+            <Photo src={segment.imageSrc} credit={segment.imageCredit} color={color} />
+          </Enter>
+        ) : null}
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           {keyPoints.map((kp, i) => (
             <Enter key={i} delay={keyPointDelay(i)} distance={50}>

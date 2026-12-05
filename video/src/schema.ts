@@ -9,6 +9,9 @@ export const segmentSchema = z.object({
   narration: z.string(),
   // public/ 底下的相對路徑（會用 staticFile 取得），或 http(s) 網址
   audioSrc: z.string().optional(),
+  // 這則新聞的照片（public/ 底下的相對路徑）與出處媒體；沒有照片就只顯示文字卡
+  imageSrc: z.string().optional(),
+  imageCredit: z.string().optional(),
   // 旁白長度（秒）；有音檔時為音檔實際長度，沒有時由字數估算
   durationSec: z.number().positive(),
 });

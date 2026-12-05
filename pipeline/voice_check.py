@@ -44,7 +44,12 @@ class Checker:
         from pypinyin import lazy_pinyin
         # 正規化會把「15年」當年份唸成「一五年」；三位數以內是期間，先轉成數量唸法
         text = re.sub(r"(?<!\d)\d{1,3}(?=年)", lambda m: self.num2str(m.group()), text)
+        # 辨識器把「一千零七十九點」寫成「1079点」，正規化卻逐字唸成「幺零七九」，唸對的反而被扣分、
+        # 選到唸錯的那一版（2026-12-05）。單純的整數當數量唸；年份、百分比、小數、分數、時間、日期（前後有 . / : -）
+        # 與 0 開頭的號碼留給正規化處理
+        text = re.sub(r"(?<![\d./:：-])[1-9]\d*(?![\d./:：%％年-])", lambda m: self.num2str(m.group()), text)
         text = "".join(self.normalizer.normalize(text)).translate(DIGITS)
+        text = re.sub(r"两(?=[百千万亿])", "二", text)  # 「兩千」被寫成 2000 再轉回來是「二千」，視為相同
         chars = CJK.findall(text)
         return chars, [_fold(p) for p in lazy_pinyin("".join(chars))]
 

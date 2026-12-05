@@ -8,7 +8,7 @@
       voice-check.json（每句的回聽結果：重唸幾次、哪些字仍不清楚）
 
 逐句合成，每句用語音辨識回聽（voice_check.py），不清楚就重唸、挑最好的一版。
-config/voice.json 的 check_tries 是每句最多唸幾次（預設 3；設 0 關閉回聽）。
+config/voice.json 的 check_tries 是每句最多唸幾次（預設 5；設 0 關閉回聽）。
 """
 from __future__ import annotations
 
@@ -78,6 +78,7 @@ def to_tts_text(text: str, converter) -> str:
 
 
 SENTENCE_GAP_SEC = 0.3  # 句間停頓，與 GPT-SoVITS 自己切句時的預設相同
+DEFAULT_TRIES = 5       # 每句最多唸幾次。實測「季報」8 次裡只有 2 次唸對，3 次不夠（2026-12-05）
 MIN_SENTENCE_CHARS = 8  # 太短的句子單獨合成容易不穩，併到前一句
 
 
@@ -128,7 +129,7 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
     import numpy as np
     prompt_text = to_tts_text(voice["prompt_text"], converter)
     seed = voice.get("seed", 42)
-    tries = max(1, voice.get("check_tries", 3)) if checker else 1
+    tries = max(1, voice.get("check_tries", DEFAULT_TRIES)) if checker else 1
     pieces, sr = [], 0
     for sentence in split_sentences(text):
         tts_text = to_tts_text(sentence, converter)
@@ -194,7 +195,7 @@ def main() -> int:
     log(f"GPT-SoVITS 模型載入完成（{voice['version']}），{time.time() - t0:.0f} 秒")
 
     checker = None
-    if voice.get("check_tries", 3) > 0:
+    if voice.get("check_tries", DEFAULT_TRIES) > 0:
         try:  # 回聽只是加分，載不起來就照舊合成，不擋每日排程
             from voice_check import Checker
             checker = Checker()

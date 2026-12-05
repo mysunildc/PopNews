@@ -7,11 +7,12 @@
 ```
 pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每天 07:00）
 |
-├─[1]─ pipeline/fetch_news.py    抓 14 家媒體的 RSS／新聞 sitemap／列表頁（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
+├─[1]─ pipeline/fetch_news.py    抓 15 家媒體的 RSS／新聞 sitemap／列表頁（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
 ├─[2]─ pipeline/write_script.py  claude -p（走 Claude 訂閱額度）依 config/style.md 改寫成旁白稿 → script.json
-├─[3]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
-├─[4]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
-└─[5]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
+├─[3]─ pipeline/fetch_images.py 每則新聞從來源文章頁取一張照片，只留中央一部分（最多原圖面積 2/3）→ images.json
+├─[4]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
+├─[5]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
+└─[6]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
 ```
 
 ## 怎麼跑
@@ -50,6 +51,8 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）、非兒童專屬、類別「新聞與政治」。上傳完把影片 ID 寫進 `work/<日期>/upload.json`，重跑不會重複上傳。
 - 配額：videos.insert 每天 100 次（官方文件 2026-12-02 查證），每天一支足夠。
 - 說明欄的網址目前不能點，要頻道完成一次性驗證（手機驗證）才會變成連結。
+- 頻道設定用自動化 Chrome（已登入頻道擁有者帳號，`--remote-debugging-port=9222`）加 Playwright `connect_over_cdp` 操作 YouTube Studio；YouTube Data API 不能換頭像。
+- 營利（YouTube 合作夥伴計畫）門檻：1,000 位訂閱，加上 365 天內 4,000 小時觀看或 90 天內 1,000 萬次 Shorts 觀看（2026-12-05 讀 Studio 營利頁）。居住國家已設為台灣、已開啟「符合資格時通知」。達標後還要過營利政策審查：照同一範本大量產生、只唸 AI 稿子的內容，以及大量使用別人的照片影片，都可能被判定不符。
 
 ## 背景音樂
 
@@ -68,7 +71,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 加來源前先看對方的 `robots.txt`，明文禁止 AI 使用或點名封鎖 Claude 的不收。2026-12-04 查證不收的：聯合新聞網（聯合報系明文禁止 LLM／AI 與商業使用）、中時與華視（點名封鎖 Claude 等 AI 爬蟲）、報導者（明文禁止 AI 用途）、Google 新聞（RSS 路徑禁止抓取）。其他沒收的：中視（只有節目影片頁）、年代（沒有新聞網站）、飛碟（只有電台公告）、三立（沒有 RSS）、Yahoo（沒標原始媒體）；自由時報、Newtalk 依使用者要求移除。例外：經濟日報同屬聯合報系、同樣有禁止條款，使用者知情後仍指定加回（2026-12-04）。
 - 沒有外部的熱門排行：由 Claude 從清單裡挑 4 則（3～5 則），準則寫在 `write_script.py` 的 PROMPT：一般民眾最該知道、涵蓋不同類別、越多家媒體報導的事件越優先，來源盡量列不同媒體。
 - 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
-- 畫面只用程式產生的圖卡，不用新聞截圖（電視新聞畫面受著作權保護，見智財局函釋）。
+- 畫面以程式產生的圖卡為主。2026-12-05 起依使用者決定，每則新聞加一張來源報導的照片：只取照片中央一部分（面積不超過原圖 2/3）、畫面與說明欄都標出處。新聞照片受著作權保護，裁切與標示出處只是縮小引用範圍，不等於取得授權；電視新聞截圖仍不使用（見智財局函釋）。
 - 每支影片片尾與說明欄列出新聞來源。
 - 聲音樣本（`voice/` 底下的錄音）與模型權重不進 git。
 - 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日星期五。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認，不進 git），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
@@ -81,7 +84,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
 - 聲音設定在 `config/voice.json`；參考音 `voice/ref-2.wav`（第一段錄音的「今天的台灣新聞…看看吧。」5 秒，取自 `work/voice-train/wavs/s01_002.wav`）；`temperature` 0.6、`top_k` 5（隨機性調低，實測咬字較穩）。舊參考音 `voice/ref.wav` 保留。
 - 台灣讀音：GPT-SoVITS 中文前端用大陸讀音（淑 shū、星期 qī、垃圾 lājī）與大陸輕聲習慣（休息 xiū xi）。`config/tw_pinyin.json` 是台灣讀音表與「取消輕聲」詞表，由 `pipeline/build_tw_pinyin.py` 到萌典（教育部辭典資料）逐一查證產生；`pipeline/tw_pinyin.py` 在合成（`tts.py`）與訓練文字前處理時套進前端。要加字詞就改 `build_tw_pinyin.py` 的候選清單後重跑。
-- 回聽重唸（2026-12-04）：`tts.py` 逐句合成，每句用 faster-whisper（`voice_check.py`）聽回文字、和稿子比對無聲調拼音；對不上或辨識信心低於 0.5 就重唸，每句最多 3 次（`voice.json` 的 `check_tries`，設 0 關閉），留分數最好的一版，結果寫在 `work/<日期>/audio/voice-check.json`。配音時間從約 3 分鐘變成約 10 分鐘。限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
+- 回聽重唸（2026-12-04）：`tts.py` 逐句合成，每句用 faster-whisper（`voice_check.py`）聽回文字、和稿子比對無聲調拼音；對不上或辨識信心低於 0.5 就重唸，每句最多 5 次（`voice.json` 的 `check_tries`，設 0 關閉；原本 3 次，2026-12-05 實測不夠），留分數最好的一版，結果寫在 `work/<日期>/audio/voice-check.json`。配音時間從約 3 分鐘變成約 10～20 分鐘。限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
 - 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
 
 ## 微調聲音（只在補錄音後才需要重練，不是每天跑）
@@ -116,3 +119,6 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-12-04：使用者指定來源名單（中天、中視、TVBS、東森、聯合、中時、風傳媒、中廣、飛碟、公視、台視、華視、報導者、年代、壹電視），條件是網站可爬。逐家查 robots.txt 與實際頁面後，加入中天、壹電視、中廣、TVBS、東森；移除自由時報、Newtalk、經濟日報。
 - 2026-12-04：使用者要求再加台視與鉅亨網。台視文章編號結尾有一碼英數（先前少抓這碼才誤判成抓不到），改用列表頁抓取；鉅亨網 robots.txt 無 AI 限制，用 RSS。
 - 2026-12-04：使用者指定把經濟日報加回（已告知其 robots.txt 禁止 AI 使用），並確認保留中央社、ETtoday、中央廣播電臺、科技新報。共 15 家。
+- 2026-12-05：07:00 排程成功。使用者回報「季報」唸成「急報」、「一千零七十九點」的「點」沒唸出來、「共識」唸成「共時」。查證：「識」是讀音表漏收（大陸 shí、台灣 shì），已補，另收攜、儲、諷、績、跡、蹟、崖、椰；「點」是回聽檢查的錯——辨識器寫成「1079点」，比對時被逐字唸成「幺零七九」，8 次裡 5 次唸對的都被扣 3 分，反而選到唸成「元」的那版，已修正整數與「兩／二」的比對；「季報」是合成不穩（8 次只對 2 次），每句重唸上限從 3 次調到 5 次。
+- 2026-12-05：做頻道頭像（品牌漸層＋「台灣新聞 1 分鐘」對話框）並在 Studio 發布；設定居住國家為台灣。當時訂閱 2 人、28 天觀看 144 次。
+- 2026-12-05：使用者要求每則新聞放照片，條件是不整張使用（最多取原圖三分之二）並標出處。新增 `fetch_images.py`：取來源文章頁的 `og:image`，置中裁成 16:9 且面積不超過原圖 2/3，畫面右下角與說明欄都標出處；找不到照片的那則照舊只有文字卡。已告知使用者裁切不等於沒有著作權風險。新聞短片與統計圖表還沒做。
