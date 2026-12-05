@@ -1,4 +1,12 @@
-import { AbsoluteFill, Img, staticFile, useVideoConfig } from "remotion";
+import {
+  AbsoluteFill,
+  Img,
+  interpolate,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 import { Background } from "../components/Background";
 import { BrandBar } from "../components/BrandBar";
 import { CategoryIcon } from "../components/CategoryIcon";
@@ -13,7 +21,7 @@ import {
   categoryColor,
   categoryKey,
 } from "../lib/theme";
-import type { Segment } from "../schema";
+import type { Chart, Segment } from "../schema";
 
 // 內容區下緣：留給字幕框（字幕框約在 y 1330–1516）
 const CONTENT_BOTTOM = 1300;
@@ -92,6 +100,96 @@ const KeyPoint: React.FC<{ index: number; text: string; color: string }> = ({
 
 // 新聞照片卡：照片只取原圖的一部分（pipeline/fetch_images.py 已裁好），右下角標出處
 const PHOTO_HEIGHT = 400;
+
+// 數值顯示：整數加千分位，小數照原樣
+const formatValue = (v: number) =>
+  Number.isInteger(v) ? v.toLocaleString("en-US") : String(v);
+
+// 自製長條圖卡：和照片卡同一個位置、同樣高度；長條從 startFrame 開始長出來
+const ChartCard: React.FC<{ chart: Chart; color: string; startFrame: number }> = ({
+  chart,
+  color,
+  startFrame,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const max = Math.max(...chart.items.map((i) => i.value), 1e-9);
+  const rowHeight = [0, 0, 100, 82, 60][chart.items.length] ?? 60;
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: PHOTO_HEIGHT,
+        boxSizing: "border-box",
+        padding: "22px 28px 16px",
+        borderRadius: 26,
+        backgroundColor: "rgba(12,18,38,0.94)",
+        border: `2px solid ${COLORS.cardBorder}`,
+        borderBottom: `8px solid ${color}`,
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <div style={{ fontSize: 40, fontWeight: 900, color: COLORS.text }}>{chart.title}</div>
+        <div style={{ fontSize: 28, fontWeight: 600, color: COLORS.textDim }}>單位：{chart.unit}</div>
+      </div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 14 }}>
+        {chart.items.map((item, i) => {
+          const grow = spring({
+            frame: frame - startFrame - i * Math.round(0.15 * fps),
+            fps,
+            config: { damping: 200 },
+            durationInFrames: Math.round(0.8 * fps),
+          });
+          return (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 18, height: rowHeight }}>
+              <div
+                style={{
+                  flexShrink: 0,
+                  width: 250,
+                  fontSize: 34,
+                  fontWeight: 700,
+                  lineHeight: 1.15,
+                  color: COLORS.text,
+                  textAlign: "right",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {item.label}
+              </div>
+              <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 14 }}>
+                <div
+                  style={{
+                    width: `${Math.max(2, (item.value / max) * 62 * grow)}%`,
+                    height: rowHeight - 22,
+                    borderRadius: 10,
+                    backgroundColor: color,
+                    opacity: i === 0 ? 1 : 0.72,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: 900,
+                    color: COLORS.text,
+                    fontVariantNumeric: "tabular-nums",
+                    opacity: grow,
+                  }}
+                >
+                  {formatValue(item.value)}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: 24, fontWeight: 600, color: COLORS.textFaint, textAlign: "right" }}>
+        PopNews 製圖・數字出自片尾所列報導
+      </div>
+    </div>
+  );
+};
 const Photo: React.FC<{ src: string; credit?: string; color: string }> = ({ src, credit, color }) => (
   <div
     style={{
@@ -138,8 +236,20 @@ export const StoryScene: React.FC<{
   const { fps } = useVideoConfig();
   const color = categoryColor(segment.category);
   // 有照片時版面較擠，重點字卡只放前兩張
+  const frame = useCurrentFrame();
   const hasPhoto = Boolean(segment.imageSrc);
-  const keyPoints = (segment.keyPoints ?? []).slice(0, hasPhoto ? 2 : 3);
+  const hasMedia = hasPhoto || Boolean(segment.chart);
+  const keyPoints = (segment.keyPoints ?? []).slice(0, hasMedia ? 2 : 3);
+  // 照片和圖表共用同一格：兩者都有時前半段放照片、後半段換成圖表
+  const mediaAt = Math.round(0.3 * fps);
+  const chartAt = hasPhoto ? Math.round(durationInFrames * 0.5) : mediaAt;
+  const fade = Math.round(0.4 * fps);
+  const chartOpacity = hasPhoto
+    ? interpolate(frame, [chartAt, chartAt + fade], [0, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      })
+    : 1;
 
   // 重點字卡依序進場：第一張在 0.9 秒，其餘平均分布在段落前 65% 的時間內
   const firstAt = Math.round(0.9 * fps);
@@ -162,7 +272,7 @@ export const StoryScene: React.FC<{
           height: CONTENT_BOTTOM - 250,
           display: "flex",
           flexDirection: "column",
-          gap: hasPhoto ? 28 : 40,
+          gap: hasMedia ? 28 : 40,
         }}
       >
         <Enter delay={0} distance={24}>
@@ -202,9 +312,20 @@ export const StoryScene: React.FC<{
         <Enter delay={Math.round(0.15 * fps)}>
           <Headline text={segment.headline ?? ""} />
         </Enter>
-        {segment.imageSrc ? (
-          <Enter delay={Math.round(0.3 * fps)}>
-            <Photo src={segment.imageSrc} credit={segment.imageCredit} color={color} />
+        {hasMedia ? (
+          <Enter delay={mediaAt}>
+            <div style={{ position: "relative", height: PHOTO_HEIGHT }}>
+              {segment.imageSrc ? (
+                <div style={{ opacity: segment.chart ? 1 - chartOpacity : 1 }}>
+                  <Photo src={segment.imageSrc} credit={segment.imageCredit} color={color} />
+                </div>
+              ) : null}
+              {segment.chart ? (
+                <div style={{ position: "absolute", inset: 0, opacity: chartOpacity }}>
+                  <ChartCard chart={segment.chart} color={color} startFrame={chartAt + (hasPhoto ? fade : Math.round(0.4 * fps))} />
+                </div>
+              ) : null}
+            </div>
           </Enter>
         ) : null}
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>

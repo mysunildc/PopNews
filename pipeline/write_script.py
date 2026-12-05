@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from common import ROOT, log, run_date, work_dir
 
 MODEL = os.environ.get("POPNEWS_MODEL", "opus")
 TIMEOUT = 600
+MAX_CHART_LABEL = 7
 MAX_SOURCES = 4  # 每則最多列幾個來源（片尾來源卡才看得完）
 
 SCHEMA = {
@@ -37,6 +39,18 @@ SCHEMA = {
                                    "description": "畫面重點字卡，每條 16 字內"},
                     "source_urls": {"type": "array", "minItems": 1, "items": {"type": "string"},
                                     "description": "這則參考的新聞網址，必須逐字取自輸入清單"},
+                    "chart": {
+                        "type": "object", "additionalProperties": False, "required": ["title", "unit", "items"],
+                        "description": "選填。摘要裡有 2～4 個同單位、可互相比較的數字時才給，否則不要給這個欄位",
+                        "properties": {
+                            "title": {"type": "string", "description": "圖表標題，14 字內"},
+                            "unit": {"type": "string", "description": "數值單位，例：億美元、萬張、度、%"},
+                            "items": {"type": "array", "minItems": 2, "maxItems": 4, "items": {
+                                "type": "object", "additionalProperties": False, "required": ["label", "value"],
+                                "properties": {"label": {"type": "string", "description": "7 字內"},
+                                               "value": {"type": "number", "description": "不可為負數"}}}},
+                        },
+                    },
                 },
             },
         },
@@ -55,6 +69,7 @@ PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是�
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文，不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
+7. 統計圖表（chart，選填）：某則新聞的摘要裡如果有 2～4 個同單位、可以互相比較的數字（例：兩個金額、各方票數、今明高低溫），就給 chart，畫面會畫成長條圖。value 的數字必須照摘要裡的阿拉伯數字寫（摘要寫「3650億美元」就給 value 3650、unit「億美元」，不要自己換算單位），不可為負數；只有一個數字、數字不能比較、或摘要沒有明確數字時不要給。
 
 旁白風格：
 {style}
@@ -115,6 +130,27 @@ def run_claude(prompt: str) -> dict:
     return data
 
 
+def number_in_text(value: float, text: str) -> bool:
+    """數值的阿拉伯數字寫法有沒有出現在文字裡（3650、3,650、1.2 都算）。"""
+    shown = str(int(value)) if float(value).is_integer() else str(value)
+    plain = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)  # 只拿掉千分位逗號
+    tail = r"0*(?!\d)" if "." in shown else r"(?:\.0+)?(?!\d|\.\d)"  # 6.4 對得上 6.40，6 對不上 6.4
+    return re.search(rf"(?<![\d.]){re.escape(shown)}{tail}", plain) is not None
+
+
+def valid_chart(chart: dict | None, sources: list[dict], by_url: dict) -> dict | None:
+    """圖表的每個數字都要在這則來源的標題或摘要裡找得到，否則整張不用（防止編造或換算錯）。"""
+    if not chart:
+        return None
+    items = [i for i in chart.get("items", []) if i.get("label") and isinstance(i.get("value"), (int, float))]
+    if any(len(i["label"]) > MAX_CHART_LABEL for i in items):  # 畫面上標籤欄只放得下這麼多字
+        return None
+    text = " ".join(by_url[s["url"]]["title"] + " " + by_url[s["url"]]["summary"] for s in sources)
+    if not 2 <= len(items) <= 4 or any(i["value"] < 0 or not number_in_text(i["value"], text) for i in items)             or not any(i["value"] > 0 for i in items):
+        return None
+    return {"title": chart.get("title", ""), "unit": chart.get("unit", ""), "items": items}
+
+
 def attach_sources(script: dict, news: list[dict]) -> dict:
     """把網址換成完整來源資訊；丟掉不在輸入清單內的網址（防止編造）。"""
     by_url = {n["url"]: n for n in news}
@@ -126,6 +162,12 @@ def attach_sources(script: dict, news: list[dict]) -> dict:
             log(f"丟棄沒有有效來源的新聞：{story['headline']}")
             continue
         story["sources"] = sources[:MAX_SOURCES]
+        proposed = story.pop("chart", None)
+        chart = valid_chart(proposed, sources, by_url)  # 用全部來源核對，不只列出的前幾個
+        if chart:
+            story["chart"] = chart
+        elif proposed:
+            log(f"圖表的數字在來源摘要裡對不上，不用：{story['headline']} {proposed.get('items')}")
         kept.append(story)
     if len(kept) < 3:
         raise RuntimeError(f"有效新聞只剩 {len(kept)} 則，不足以成片")

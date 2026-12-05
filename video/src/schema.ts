@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+// 自製統計圖表（長條圖）：數字取自新聞摘要，pipeline/write_script.py 已核對
+export const chartSchema = z.object({
+  title: z.string(),
+  unit: z.string(),
+  items: z.array(z.object({ label: z.string(), value: z.number().min(0) })).min(2).max(4),
+});
+
 // 單一段落：開場、單則新聞、結尾
 export const segmentSchema = z.object({
   kind: z.enum(["intro", "story", "outro"]),
@@ -12,6 +19,7 @@ export const segmentSchema = z.object({
   // 這則新聞的照片（public/ 底下的相對路徑）與出處媒體；沒有照片就只顯示文字卡
   imageSrc: z.string().optional(),
   imageCredit: z.string().optional(),
+  chart: chartSchema.optional(),
   // 旁白長度（秒）；有音檔時為音檔實際長度，沒有時由字數估算
   durationSec: z.number().positive(),
 });
@@ -41,6 +49,7 @@ export const popNewsSchema = z.object({
   bgm: bgmSchema.optional(),
 });
 
+export type Chart = z.infer<typeof chartSchema>;
 export type Segment = z.infer<typeof segmentSchema>;
 export type Source = z.infer<typeof sourceSchema>;
 export type Bgm = z.infer<typeof bgmSchema>;

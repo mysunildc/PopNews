@@ -72,6 +72,7 @@ const segments = [
     headline: s.headline,
     category: s.category,
     keyPoints: s.key_points ?? [],
+    ...(s.chart ? { chart: s.chart } : {}),
     narration: s.narration ?? "",
   })),
   { kind: "outro", narration: script.outro ?? "" },
