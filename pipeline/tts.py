@@ -58,16 +58,24 @@ GREETING_GAP_SEC = 0.12
 
 
 def synthesize_intro(tts, voice: dict, text: str, converter, checker=None, report=None) -> tuple[int, "object"]:
-    if not (text.startswith(GREETING) and GREETING_WAV.exists()):
+    """開場段＝（選填的 hook）＋招呼語＋日期。招呼語用預錄的那段，前後的文字各自合成再接起來。"""
+    if not (GREETING in text and GREETING_WAV.exists()):
         return synthesize(tts, voice, text, converter, checker, report)
     import numpy as np
     import soundfile as sf
     greet, gsr = sf.read(GREETING_WAV, dtype="float32")
-    sr, rest = synthesize(tts, voice, text[len(GREETING):], converter, checker, report)
+    hook, rest_text = text.split(GREETING, 1)
+    sr, rest = synthesize(tts, voice, rest_text, converter, checker, report)
     if gsr != sr or greet.ndim != 1:
         raise RuntimeError(f"{GREETING_WAV.name} 格式不符（{gsr} Hz、{greet.ndim} 聲道；需要 {sr} Hz 單聲道）")
-    gap = np.zeros(int(GREETING_GAP_SEC * sr), dtype=np.float32)
-    return sr, normalize(np.concatenate([greet, gap, rest]))
+    pieces = [greet, np.zeros(int(GREETING_GAP_SEC * sr), dtype=np.float32), rest]
+    if hook.strip():
+        hook_report: list = []
+        _, hook_audio = synthesize(tts, voice, hook, converter, checker, hook_report)
+        if report is not None:
+            report[:0] = hook_report  # 回聽紀錄照唸的順序排
+        pieces[:0] = [hook_audio, np.zeros(int(SENTENCE_GAP_SEC * sr), dtype=np.float32)]
+    return sr, normalize(np.concatenate(pieces))
 
 
 def to_tts_text(text: str, converter) -> str:

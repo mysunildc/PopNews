@@ -28,8 +28,9 @@ MAX_REWRITES = 2
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["video_title", "stories", "outro", "description", "tags"],
+    "required": ["hook", "video_title", "stories", "outro", "description", "tags", "hashtags"],
     "properties": {
+        "hook": {"type": "string", "description": "影片第一句話（在招呼語之前），12～20 個字，一句講完"},
         "video_title": {"type": "string", "description": "YouTube 標題的新聞部分，30 字內，用頓號串起二到三則重點；"
                         "不含 hashtag、不要寫 PopNews 與日期（程式會自動在前面加上「PopNews 年/月/日｜」）"},
         "stories": {
@@ -63,6 +64,8 @@ SCHEMA = {
         "outro": {"type": "string", "description": "結尾旁白"},
         "description": {"type": "string", "description": "YouTube 說明欄的摘要段落（不含來源，程式會自動附上）"},
         "tags": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
+        "hashtags": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "string"},
+                     "description": "當天主題的 hashtag，不含 # 號、不含空白，每個 2～6 個字"},
     },
 }
 
@@ -71,11 +74,12 @@ PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是�
 任務：
 1. 挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。
 2. 依照下方「旁白風格」用你自己的話改寫。**只能使用輸入摘要裡寫到的事實**，不可補充摘要以外的細節、數字、人名或推測；不逐句改寫單一篇報導，要用自己的句子重新敘述重點。
-3. 開場白由程式固定加上（打招呼＋今天日期與星期），你不用寫；第一則 narration 直接講新聞，不要再打招呼或報日期。全部旁白（所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
+3. 影片順序是：hook → 招呼語與日期（程式固定加上「HI! Pop News 來囉，今天是…」，你不用寫）→ 各則新聞 → outro。hook 是觀眾滑到影片時聽到的第一句話，決定他要不要滑走：從今天最吸引人的那則新聞挑一個最讓人想聽下去的事實，用一句 12～20 個字的話丟出來（例：「川普離場，竟然把金鏟子帶走了！」），不要打招呼、不要報日期、不要用「今天要講」這類開場。hook 講的那則新聞要排在第一則，第一則 narration 接著把事情講清楚，不要重複 hook 的句子。hook 同樣只能用摘要裡的事實，不可誇大或製造懸疑騙點擊；如果第一則是有人傷亡等嚴肅新聞，hook 就平實地講重點。全部旁白（hook＋所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文，不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
 7. 統計圖表（chart，選填）：某則新聞的摘要裡如果有 2～4 個同單位、可以互相比較的數字（例：兩個金額、各方票數、今明高低溫），就給 chart，畫面會畫成長條圖。value 的數字必須照摘要裡的阿拉伯數字寫（摘要寫「3650億美元」就給 value 3650、unit「億美元」，不要自己換算單位），不可為負數；只有一個數字、數字不能比較、或摘要沒有明確數字時不要給。
+8. hashtags：給 2～3 個當天新聞的主題詞，挑觀眾會拿來搜尋的人名、公司、事件或議題（例：台積電、川普、油價），不要用「新聞」「重點」這類泛稱；不含 # 號與空白。固定的 #台灣新聞 #PopNews 由程式加，不用給。
 
 旁白風格：
 {style}
@@ -107,9 +111,19 @@ def zh_weekday(day: str) -> str:
     return "星期" + "一二三四五六日"[date.fromisoformat(day).weekday()]
 
 
-def intro_text(day: str) -> str:
-    """固定開場白（使用者指定的唸法），不交給模型寫。"""
-    return f"HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}。"
+def intro_text(day: str, hook: str = "") -> str:
+    """開場段：hook（模型寫的第一句，使用者 2026-12-06 同意放在招呼語之前，讓觀眾一開始就聽到新聞）
+    ＋固定招呼語與日期（使用者指定的唸法，不交給模型寫）。"""
+    hook = hook.strip()
+    if hook and hook[-1] not in "。！？":
+        hook += "！"
+    return f"{hook}HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}。"
+
+
+def clean_hashtags(raw: list) -> list[str]:
+    """只留文字與數字（YouTube 的 hashtag 不能有空白與標點），去重，最多 3 個。"""
+    tags = ["".join(ch for ch in str(t) if ch.isalnum()) for t in raw or []]
+    return list(dict.fromkeys(t for t in tags if 2 <= len(t) <= 12))[:3]
 
 
 # 模型自己加在標題前後的「PopNews 12/5｜」「｜PopNews」；拿掉後由程式統一加
@@ -176,6 +190,8 @@ def attach_sources(script: dict, news: list[dict]) -> dict:
                    for u in dict.fromkeys(story.pop("source_urls")) if u in by_url]
         if not sources:
             log(f"丟棄沒有有效來源的新聞：{story['headline']}")
+            if story is script["stories"][0]:
+                script["hook"] = ""  # hook 講的是第一則；那則不用了，開場就不能再提它
             continue
         story["sources"] = sources[:MAX_SOURCES]
         proposed = story.pop("chart", None)
@@ -192,8 +208,8 @@ def attach_sources(script: dict, news: list[dict]) -> dict:
 
 
 def body_chars(script: dict) -> int:
-    """模型寫的旁白字數（不含程式固定加的開場）。"""
-    return len(script["outro"]) + sum(len(s["narration"]) for s in script["stories"])
+    """模型寫的旁白字數（不含程式固定加的招呼語與日期）。"""
+    return len(script.get("hook", "")) + len(script["outro"]) + sum(len(s["narration"]) for s in script["stories"])
 
 
 def drop_last_story(script: dict) -> dict:
@@ -221,13 +237,14 @@ def main() -> int:
         if body_chars(script) <= MAX_BODY_CHARS:
             break
         log(f"旁白 {body_chars(script)} 字，超過上限 {MAX_BODY_CHARS}，請模型重寫短一點")
-        note = (f"\n\n注意：你上一版的 narration＋outro 合計 {body_chars(script)} 個字，超過上限。"
-                f"這次請寫到 250 個字以內，每則只留最重要的兩三句。")
+        note = (f"\n\n注意：你上一版的 hook＋narration＋outro 合計 {body_chars(script)} 個字，超過上限。"
+                f"這次 hook＋narration＋outro 請寫到 250 個字以內，每則只留最重要的兩三句。")
         script = attach_sources(run_claude(prompt + note), news)
     while body_chars(script) > MAX_BODY_CHARS and len(script["stories"]) > 3:
         before = body_chars(script)
         log(f"重寫後仍有 {before} 字，拿掉最後一則：{drop_last_story(script)['headline']}")
-    script = {"intro": intro_text(out_dir.name), **script, "date": out_dir.name}
+    script["hashtags"] = clean_hashtags(script.get("hashtags"))
+    script = {"intro": intro_text(out_dir.name, script.get("hook", "")), **script, "date": out_dir.name}
     script["video_title"] = video_title(out_dir.name, script["video_title"])
     path = out_dir / "script.json"
     path.write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -89,7 +89,10 @@ def build_description(script: dict, cfg: dict, credit: str = "", images: list[st
     if credit:
         lines += ["", f"背景音樂：{credit}"]
     lines += ["", cfg.get("disclosure", "")]
-    return clean("\n".join(lines).strip(), 5000)
+    # hashtag 放最後（前三個會顯示在標題上方）：固定的在前，當天主題在後；說明太長被截斷時也要留著
+    tags = " ".join(f"#{t}" for t in dict.fromkeys([*cfg.get("hashtags", []), *script.get("hashtags", [])]))
+    body = clean("\n".join(lines).strip(), 5000 - len(tags) - 2)
+    return f"{body}\n\n{tags}" if tags else body
 
 
 def build_tags(tags: list[str]) -> list[str]:
