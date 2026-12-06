@@ -19,6 +19,11 @@ MODEL = os.environ.get("POPNEWS_MODEL", "opus")
 TIMEOUT = 600
 MAX_CHART_LABEL = 7
 MAX_SOURCES = 4  # 每則最多列幾個來源（片尾來源卡才看得完）
+# 使用者指定（2026-12-06）：盡量一分鐘，硬上限 1 分 30 秒。語速實測每秒 3.5～4.1 字，開場約 6 秒、
+# 片尾來源卡約 10 秒，所以所有 narration＋outro 超過這個字數就可能超過 90 秒。
+# 這裡只是第一道；實際長度由 run_daily.py 在 render 前再量一次
+MAX_BODY_CHARS = 270
+MAX_REWRITES = 2
 
 SCHEMA = {
     "type": "object",
@@ -66,7 +71,7 @@ PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是�
 任務：
 1. 挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。
 2. 依照下方「旁白風格」用你自己的話改寫。**只能使用輸入摘要裡寫到的事實**，不可補充摘要以外的細節、數字、人名或推測；不逐句改寫單一篇報導，要用自己的句子重新敘述重點。
-3. 開場白由程式固定加上（打招呼＋今天日期與星期），你不用寫；第一則 narration 直接講新聞，不要再打招呼或報日期。全部旁白（所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘。
+3. 開場白由程式固定加上（打招呼＋今天日期與星期），你不用寫；第一則 narration 直接講新聞，不要再打招呼或報日期。全部旁白（所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文，不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
@@ -186,6 +191,21 @@ def attach_sources(script: dict, news: list[dict]) -> dict:
     return script
 
 
+def body_chars(script: dict) -> int:
+    """模型寫的旁白字數（不含程式固定加的開場）。"""
+    return len(script["outro"]) + sum(len(s["narration"]) for s in script["stories"])
+
+
+def drop_last_story(script: dict) -> dict:
+    """拿掉最後一則。標題與說明是模型照原本的則數寫的，會提到被拿掉的那則，所以改用剩下各則的大標重組。"""
+    dropped = script["stories"].pop()
+    heads = [s["headline"] for s in script["stories"]]
+    title = "、".join(heads[:3])
+    script["video_title"] = video_title(script["date"], title) if "date" in script else title
+    script["description"] = f"今天的重點：{'、'.join(heads)}。"
+    return dropped
+
+
 def main() -> int:
     out_dir = work_dir(run_date(sys.argv))
     news_file = out_dir / "news.json"
@@ -197,6 +217,16 @@ def main() -> int:
     prompt = PROMPT.format(style=style, date=out_dir.name, news=json.dumps(compact, ensure_ascii=False))
     log(f"呼叫 claude -p（model={MODEL}），輸入 {len(news)} 則新聞")
     script = attach_sources(run_claude(prompt), news)
+    for _ in range(MAX_REWRITES):
+        if body_chars(script) <= MAX_BODY_CHARS:
+            break
+        log(f"旁白 {body_chars(script)} 字，超過上限 {MAX_BODY_CHARS}，請模型重寫短一點")
+        note = (f"\n\n注意：你上一版的 narration＋outro 合計 {body_chars(script)} 個字，超過上限。"
+                f"這次請寫到 250 個字以內，每則只留最重要的兩三句。")
+        script = attach_sources(run_claude(prompt + note), news)
+    while body_chars(script) > MAX_BODY_CHARS and len(script["stories"]) > 3:
+        before = body_chars(script)
+        log(f"重寫後仍有 {before} 字，拿掉最後一則：{drop_last_story(script)['headline']}")
     script = {"intro": intro_text(out_dir.name), **script, "date": out_dir.name}
     script["video_title"] = video_title(out_dir.name, script["video_title"])
     path = out_dir / "script.json"
