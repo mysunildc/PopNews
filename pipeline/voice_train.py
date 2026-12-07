@@ -25,6 +25,8 @@ from common import ROOT, log  # noqa: E402
 
 GSV_DIR = Path(os.environ.get("GSV_DIR", Path.home() / "tools" / "GPT-SoVITS"))
 FFMPEG_BIN = Path(os.environ.get("FFMPEG_SHARED_BIN", Path.home() / "tools" / "ffmpeg-8.1-shared" / "bin"))
+# 錄音與朗讀稿所在的資料夾；重錄的新一批放 voice/v2，用 VOICE_DIR=voice/v2 指定
+VOICE_DIR = ROOT / os.environ.get("VOICE_DIR", "voice")
 TRAIN_DIR = ROOT / "work" / "voice-train"
 EXP_NAME = "popnews"
 VERSION = "v2ProPlus"
@@ -51,14 +53,14 @@ def script_sections(with_title: bool = False) -> dict[int, str]:
 
     with_title：連標題一起（分段錄音時使用者常把標題也唸出來）。
     """
-    md = (ROOT / "voice" / "朗讀稿.md").read_text(encoding="utf-8")
+    md = (VOICE_DIR / "朗讀稿.md").read_text(encoding="utf-8")
     body = md.split("\n---\n", 1)[-1]
     # 第 0 段＝第一個「第N段」標題之前的文字（舊版稿子可能沒有段落標題）
     texts, titles, num = {0: ""}, {0: ""}, 0
     for ln in body.splitlines():
         m = re.match(r"#+\s*第(.+?)段", ln)
         if m:
-            num = section_number(m.group(1))
+            num = section_number(m.group(1).strip())
             if num in texts:
                 raise RuntimeError(f"朗讀稿第 {num} 段的標題出現兩次")
             texts[num], titles[num] = "", ln.lstrip("#").strip() + "。"
@@ -75,10 +77,10 @@ def recordings() -> list[tuple[Path, str, str]]:
     """
     sections = script_sections(with_title=True)
     out = []
-    for f in (ROOT / "voice").glob("第*段.wav"):
+    for f in VOICE_DIR.glob("第*段.wav"):
         if len(f.stem) <= 2:
             raise RuntimeError(f"{f.name}：檔名缺段號")
-        n = section_number(f.stem[1:-1])
+        n = section_number(f.stem[1:-1].strip())
         if n not in sections:
             raise RuntimeError(f"{f.name}：朗讀稿沒有第 {n} 段")
         if any(prefix == f"s{n:02d}" for _, prefix, _ in out):
@@ -89,7 +91,7 @@ def recordings() -> list[tuple[Path, str, str]]:
     full = "".join(v for _, v in sorted(script_sections().items()))
     if not full:
         raise RuntimeError("voice/朗讀稿.md 的 --- 之後沒有稿子文字")
-    return [(f, f.stem, full) for f in sorted((ROOT / "voice").glob("sample*.wav"))]
+    return [(f, f.stem, full) for f in sorted(VOICE_DIR.glob("sample*.wav"))]
 
 
 MAX_GAP = 20  # 兩句之間沒對到的稿子字數上限；超過視為使用者跳過沒唸
