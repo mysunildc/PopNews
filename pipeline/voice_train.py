@@ -27,8 +27,12 @@ GSV_DIR = Path(os.environ.get("GSV_DIR", Path.home() / "tools" / "GPT-SoVITS"))
 FFMPEG_BIN = Path(os.environ.get("FFMPEG_SHARED_BIN", Path.home() / "tools" / "ffmpeg-8.1-shared" / "bin"))
 # 錄音與朗讀稿所在的資料夾；重錄的新一批放 voice/v2，用 VOICE_DIR=voice/v2 指定
 VOICE_DIR = ROOT / os.environ.get("VOICE_DIR", "voice")
-TRAIN_DIR = ROOT / "work" / "voice-train"
-EXP_NAME = "popnews"
+# 實驗名稱。用 VOICE_EXP 指定別的名字（例 popnews2）時，切段、模型與設定檔都另外存，
+# 不會蓋掉每日排程正在用的模型，也不會改 config/voice.json（結果寫到 config/voice.<名稱>.json，試聽滿意再換）
+EXP_NAME = os.environ.get("VOICE_EXP", "popnews")
+IS_DEFAULT_EXP = EXP_NAME == "popnews"
+TRAIN_DIR = ROOT / "work" / ("voice-train" if IS_DEFAULT_EXP else f"voice-train-{EXP_NAME}")
+VOICE_CONFIG_OUT = ROOT / "config" / ("voice.json" if IS_DEFAULT_EXP else f"voice.{EXP_NAME}.json")
 VERSION = "v2ProPlus"
 SPEAKER = "popnews"
 SR = 32000
@@ -378,8 +382,8 @@ def train() -> int:
     # 存相對於 GSV_DIR 的路徑（tts.py 載入前會切到 GSV_DIR），換電腦或使用者名稱也能用
     voice["vits_weights_path"] = sovits.relative_to(GSV_DIR).as_posix()
     voice["t2s_weights_path"] = gpt.relative_to(GSV_DIR).as_posix()
-    voice_file.write_text(json.dumps(voice, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    log(f"微調完成：SoVITS={sovits.name}，GPT={gpt.name}，已寫入 config/voice.json")
+    VOICE_CONFIG_OUT.write_text(json.dumps(voice, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    log(f"微調完成：SoVITS={sovits.name}，GPT={gpt.name}，已寫入 config/{VOICE_CONFIG_OUT.name}")
     return 0
 
 
