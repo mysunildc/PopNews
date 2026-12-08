@@ -12,7 +12,6 @@ import { BrandBar } from "../components/BrandBar";
 import { CategoryIcon } from "../components/CategoryIcon";
 import { Enter } from "../components/Enter";
 import { Phrases } from "../components/Phrases";
-import { spokenLength } from "../lib/captions";
 import {
   COLORS,
   FONT_FAMILY,
@@ -21,34 +20,45 @@ import {
   categoryColor,
   categoryKey,
 } from "../lib/theme";
+import { balanceTwoLines, textWidth, wrapText } from "../lib/wrap";
 import type { Chart, Segment } from "../schema";
 
 // 內容區下緣：留給字幕框（字幕框約在 y 1330–1516）
 const CONTENT_BOTTOM = 1300;
 
-// 標題依字數調整字級
-const headlineSize = (text: string) => {
-  const n = spokenLength(text);
-  if (n <= 10) return 100;
-  if (n <= 14) return 92;
-  if (n <= 20) return 80;
-  return 68;
+// 標題：放得下就縮字排成一行；太長才分兩行，在空白或詞的邊界換行，不讓單一個字掉到第二行
+const HEADLINE_MAX = 100;
+const HEADLINE_MIN_ONE_LINE = 76;
+const HEADLINE_MIN = 60;
+const headlineLayout = (text: string) => {
+  const fit = (width: number) => Math.min(HEADLINE_MAX, Math.floor(SAFE_WIDTH / width));
+  const oneLine = fit(textWidth(text.trim()));
+  const two = oneLine >= HEADLINE_MIN_ONE_LINE ? null : balanceTwoLines(text);
+  const lines = two ?? [text.trim()];
+  const size = fit(Math.max(...lines.map(textWidth)));
+  if (size >= HEADLINE_MIN) return { lines, size };
+  // 兩行還放不下的超長標題：用最小字級排成三行以上，不讓字超出畫面
+  return { lines: wrapText(text, Math.floor(SAFE_WIDTH / HEADLINE_MIN), 3), size: HEADLINE_MIN };
 };
 
-// 標題以片語為單位換行
-const Headline: React.FC<{ text: string }> = ({ text }) => (
-  <div
-    style={{
-      fontSize: headlineSize(text),
-      fontWeight: 900,
-      lineHeight: 1.2,
-      color: COLORS.text,
-      lineBreak: "strict",
-    }}
-  >
-    <Phrases text={text} />
-  </div>
-);
+const Headline: React.FC<{ text: string }> = ({ text }) => {
+  const { lines, size } = headlineLayout(text);
+  return (
+    <div
+      style={{
+        fontSize: size,
+        fontWeight: 900,
+        lineHeight: 1.2,
+        color: COLORS.text,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {lines.map((line, i) => (
+        <div key={i}>{line}</div>
+      ))}
+    </div>
+  );
+};
 
 const KeyPoint: React.FC<{ index: number; text: string; color: string }> = ({
   index,

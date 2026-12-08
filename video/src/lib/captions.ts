@@ -1,4 +1,5 @@
 import type { Caption } from "@remotion/captions";
+import { toDisplayText } from "./numerals";
 
 // 字幕一行約可放的中文字數（52px 字、約 790px 寬），超過兩行就再細切
 const MAX_CHUNK_CHARS = 18;
@@ -46,6 +47,7 @@ export const splitNarration = (narration: string): string[] =>
 
 // 把每句依字數比例平均分配到 [0, durationSec]，產生 Remotion 的 Caption 陣列
 // （之後有逐字時間戳時，直接改成用真實時間產生同樣格式即可）
+// 時間照旁白原文（國字數字）的字數分配，顯示的文字才換成阿拉伯數字
 export const buildCaptions = (
   narration: string,
   durationSec: number,
@@ -59,6 +61,6 @@ export const buildCaptions = (
     const startMs = (acc / total) * totalMs;
     acc += spokenLength(text);
     const endMs = (acc / total) * totalMs;
-    return { text, startMs, endMs, timestampMs: null, confidence: null };
+    return { text: toDisplayText(text), startMs, endMs, timestampMs: null, confidence: null };
   });
 };

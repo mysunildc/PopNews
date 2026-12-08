@@ -6,6 +6,10 @@ import {
   useVideoConfig,
 } from "remotion";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH, VIDEO } from "../lib/theme";
+import { wrapText } from "../lib/wrap";
+
+// 字幕框內一行可放的中文字數（52px 字、框內寬約 782px）
+const LINE_CHARS = 15;
 
 // 旁白字幕：放在安全區底緣之上（不進入畫面底部 20%），一次顯示一句
 export const Subtitles: React.FC<{ captions: Caption[] }> = ({ captions }) => {
@@ -22,6 +26,8 @@ export const Subtitles: React.FC<{ captions: Caption[] }> = ({ captions }) => {
   }
   const caption = captions[index];
   const startFrame = (caption.startMs / 1000) * fps;
+  // 自己決定在哪裡換行（只在詞的邊界、最後一行不留一兩個字）；兩行以上靠左對齊
+  const lines = wrapText(caption.text, LINE_CHARS);
 
   return (
     <div
@@ -47,8 +53,8 @@ export const Subtitles: React.FC<{ captions: Caption[] }> = ({ captions }) => {
           fontWeight: 700,
           lineHeight: 1.36,
           color: COLORS.text,
-          textAlign: "center",
-          lineBreak: "strict",
+          textAlign: lines.length > 1 ? "left" : "center",
+          whiteSpace: "pre",
           opacity: interpolate(frame, [startFrame, startFrame + 4], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
@@ -65,7 +71,7 @@ export const Subtitles: React.FC<{ captions: Caption[] }> = ({ captions }) => {
           ),
         }}
       >
-        {caption.text}
+        {lines.join("\n")}
       </div>
     </div>
   );
