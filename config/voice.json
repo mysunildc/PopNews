@@ -1,11 +1,11 @@
 {
  "version": "v2ProPlus",
- "ref_audio": "voice/ref-2.wav",
- "prompt_text": "今天的台灣新聞，我幫你整理好了，我們一起來看看吧。",
+ "ref_audio": "voice/v2/ref-lively.wav",
+ "prompt_text": "你知道嗎？台北今天的氣溫，有可能打破十二月的最高紀錄耶。",
  "speed_factor": 1.0,
  "seed": 42,
- "top_k": 5,
- "temperature": 0.6,
- "t2s_weights_path": "GPT_weights_v2ProPlus/popnews-e15.ckpt",
- "vits_weights_path": "SoVITS_weights_v2ProPlus/popnews_e8_s384.pth"
+ "top_k": 15,
+ "temperature": 1.0,
+ "t2s_weights_path": "GPT_weights_v2ProPlus/popnews2-e15.ckpt",
+ "vits_weights_path": "SoVITS_weights_v2ProPlus/popnews2_e8_s224.pth"
 }

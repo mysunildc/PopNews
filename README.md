@@ -74,7 +74,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 畫面以程式產生的圖卡為主。2026-12-05 起依使用者決定，每則新聞加一張來源報導的照片：只取照片中央一部分（面積不超過原圖 2/3）、畫面與說明欄都標出處。新聞照片受著作權保護，裁切與標示出處只是縮小引用範圍，不等於取得授權；電視新聞截圖仍不使用（見智財局函釋）。
 - 每支影片片尾與說明欄列出新聞來源。
 - 聲音樣本（`voice/` 底下的錄音）與模型權重不進 git。
-- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日星期五。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（「Hi, Pop News! 來囉。」以 seed 7 合成、經 Whisper 辨識確認，不進 git），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
+- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日星期五。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（2026-12-08 起是使用者本人錄的招呼語，取自 `voice/v2/greeting-3.wav`；舊的合成版備份在 `voice/greeting-舊聲音.wav`；都不進 git，格式須為 32 kHz 單聲道），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
 
 ## 配音環境（本機，不進 git）
 
@@ -82,7 +82,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 預訓練模型由官方 HuggingFace `XXXXRT/GPT-SoVITS-Pretrained` 下載。
 - FFmpeg 共用程式庫：`~/tools/ffmpeg-8.1-shared`（BtbN autobuild-2026-11-28-13-45，SHA-256 已核對），torchcodec 需要。
 - 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
-- 聲音設定在 `config/voice.json`；參考音 `voice/ref-2.wav`（第一段錄音的「今天的台灣新聞…看看吧。」5 秒，取自 `work/voice-train/wavs/s01_002.wav`）；`temperature` 0.6、`top_k` 5（隨機性調低，實測咬字較穩）。舊參考音 `voice/ref.wav` 保留。
+- 聲音設定在 `config/voice.json`（2026-12-08 起用第三次微調的模型 `popnews2`，RØDE Wireless GO II 重錄 16 段訓練）；參考音 `voice/v2/ref-lively.wav`（第 15 段的「你知道嗎？台北今天的氣溫…最高紀錄耶。」6 秒，語氣較活潑）；`temperature` 1.0、`top_k` 15（使用者試聽後認為語調比 0.6／5 自然）。舊模型 `popnews-e15.ckpt`／`popnews_e8_s384.pth` 與舊參考音 `voice/ref-2.wav` 保留，要換回去只需改 `voice.json`。
 - 台灣讀音：GPT-SoVITS 中文前端用大陸讀音（淑 shū、星期 qī、垃圾 lājī）與大陸輕聲習慣（休息 xiū xi）。`config/tw_pinyin.json` 是台灣讀音表與「取消輕聲」詞表，由 `pipeline/build_tw_pinyin.py` 到萌典（教育部辭典資料）逐一查證產生；`pipeline/tw_pinyin.py` 在合成（`tts.py`）與訓練文字前處理時套進前端。要加字詞就改 `build_tw_pinyin.py` 的候選清單後重跑。
 - 回聽重唸（2026-12-04）：`tts.py` 逐句合成，每句用 faster-whisper（`voice_check.py`）聽回文字、和稿子比對無聲調拼音；對不上或辨識信心低於 0.5 就重唸，每句最多 5 次（`voice.json` 的 `check_tries`，設 0 關閉；原本 3 次，2026-12-05 實測不夠），留分數最好的一版，結果寫在 `work/<日期>/audio/voice-check.json`。配音時間從約 3 分鐘變成約 10～20 分鐘。限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
 - 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
@@ -129,4 +129,5 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-12-06：為了提高 Shorts 動態的留存，影片第一句改成 hook（模型從當天最吸引人的那則挑一個事實，12～20 字），之後才接固定的招呼語與日期；使用者同意調整原本指定的固定開場。`tts.py` 的招呼語仍用預錄的 `voice/greeting.wav`，前後文字各自合成再接起來。開場段從約 6 秒變成約 12 秒，hook 的字數算在 270 字上限內。
 - 2026-12-06：說明欄最後加 hashtag：固定的 `#台灣新聞 #PopNews`（`config/youtube.json` 的 `hashtags`）加上模型給的 2～3 個當天主題詞。原本寫在聲明後面的 `#Shorts` 拿掉了（直式短片本來就會被歸成 Shorts）。
 - 2026-12-08：使用者指出字幕與標題排版粗糙（國字數字不好讀、只有一兩個字掉到第二行）。字幕顯示改用阿拉伯數字（`video/src/lib/numerals.ts`；旁白稿仍是國字給語音合成唸，例：「二十三小時」唸法不變、字幕顯示「23小時」），開場報日期那句固定排成「今天是 2026 年 12 月 7 日／星期一」兩行。換行改由程式決定（`video/src/lib/wrap.ts`，用 `Intl.Segmenter` 分詞）：字幕只在詞的邊界換行、最後一行至少 4 個字、兩行時靠左對齊；標題放得下就縮字排成一行（最小 76px），太長才分兩行，在空白或詞的邊界換。拿不準的國字數字（一起、第一次、十分誇張、三四個）不轉。
-- 2026-12-08：使用者用 RØDE Wireless GO II 重錄 16 段（`voice/v2/`，不進 git）並另外訓練一組模型（`VOICE_EXP=popnews2`，不蓋掉排程在用的）。試聽後選 H 版（新模型＋活潑參考音 `voice/v2/ref-lively.wav`＋`temperature` 1.0、`top_k` 15），雜音消失；用 12/8 整支稿子實測，回聽全部正確。**每日排程還沒換過去**（`config/voice.json` 仍是舊模型），等使用者聽完整支再換；另有觀眾反映聲音一直偏高昂、聽久會累，嚴肅新聞改用沉穩參考音的混用版（J）試聽中。
+- 2026-12-08：使用者用 RØDE Wireless GO II 重錄 16 段（`voice/v2/`，不進 git）並另外訓練一組模型（`VOICE_EXP=popnews2`，不蓋掉排程在用的）。試聽後選 H 版（新模型＋活潑參考音 `voice/v2/ref-lively.wav`＋`temperature` 1.0、`top_k` 15），雜音消失；用 12/8 整支稿子實測，回聽全部正確。另做了嚴肅新聞改用沉穩參考音的混用版（J），使用者聽完整支後仍選 H。**每日排程已換成 H 版**（`config/voice.json`），招呼語換成使用者本人錄的第 3 次；12/9 07:00 起的影片用新聲音。有觀眾反映聲音一直偏高昂、聽久會累（量測：使用者本人唸一般新聞約 141 Hz、嚴肅新聞約 122 Hz，H 版各段 148～160 Hz），這點尚未處理。
+- 2026-12-08：使用者指出 12/8 影片把「收盤重摔」的「重」唸錯（應唸 zhòng）。查證文字前端給的音素是對的（`zh ong4`），是舊模型發音時唸偏；回聽檢查只比對不含聲調的拼音，抓不到這種錯。新舊聲音的同一句已剪出來給使用者比對（`output/voice-compare/重摔-*.wav`），結果待確認。
