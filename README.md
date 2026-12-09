@@ -58,8 +58,8 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 
 - 曲目清單在 `config/bgm.json`，檔案放 `video/public/bgm/`，`build-props.mjs` 依日期輪流選一首；整支影片循環播放，旁白時音量 `volume`（0.12），來源卡時 `sources_volume`（0.35），頭尾淡入淡出。有 `credit` 的曲目，`upload.py` 會在說明欄加「背景音樂：…」。
 - 只用真實樂器實錄、可放 YouTube 的授權（CC0 優先），要在原始頁面查到錄音證據。
-- 目前 12 首（都是 Freesound CC0；前兩首 2026-12-02、後十首 2026-12-03 查證，每首的樂器與錄音器材記在 `config/bgm.json` 的 `instrument`、原始頁面在 `source`）：
-  - _steef〈ukulele.wav〉：烏克麗麗指彈，頁面寫「Recorded with sansa clip」，作者標可循環。https://freesound.org/people/_steef/sounds/173122/
+- 目前 11 首（原 12 首，_steef 那首 2026-12-10 依使用者意見停用；都是 Freesound CC0；前兩首 2026-12-02、後十首 2026-12-03 查證，每首的樂器與錄音器材記在 `config/bgm.json` 的 `instrument`、原始頁面在 `source`）：
+  - （已停用）_steef〈ukulele.wav〉：烏克麗麗指彈，頁面寫「Recorded with sansa clip」，作者標可循環。https://freesound.org/people/_steef/sounds/173122/
   - Vassilis02〈ac. guitar loop.wav〉：木吉他，頁面寫「recorded Live on a ZOOM H5」。https://freesound.org/people/Vassilis02/sounds/565901/
   - 2026-12-03 加入：木吉他指彈（kvgarlic）、卡林巴（SamuelGremaud、iluppai）、直立鋼琴（jay_mar）、曼陀林（Jackie-makes-noiz、t-man95）、峇里島甘美朗木琴（thedialogueproject）、手風琴（isohoo、EKVelika）、烏克麗麗（SeryLis）。
 - 下載的是 Freesound 的 HQ 預覽 mp3（不用登入），用 ffmpeg 剪掉頭尾靜音、`acompressor`（-26 dB、2.5:1）輕壓動態、`loudnorm` 統一到約 -20 LUFS（旁白約 -23 LUFS）。新增曲目也照這個處理。
@@ -133,3 +133,4 @@ $py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
 - 2026-12-08：使用者指出 12/8 影片把「收盤重摔」的「重」唸錯（應唸 zhòng）。查證文字前端給的音素是對的（`zh ong4`），是舊模型發音時唸偏；回聽檢查只比對不含聲調的拼音，抓不到這種錯。新舊聲音的同一句已剪出來給使用者比對（`output/voice-compare/重摔-*.wav`），結果待確認。
 - 2026-12-08：依使用者提供的 YouTube 頻道設定教學影片檢查頻道設定（用自動化 Chrome 操作 Studio）。原本頻道說明與頻道關鍵字都是空的、目標觀眾是「每部影片個別設定」；已填入頻道說明、14 個頻道關鍵字，並把頻道設成「不是兒童專屬」，三項都重新載入讀回確認。居住國家原本就是台灣。橫幅圖片還沒有，首頁版面未調整；片尾畫面 Shorts 不能用；預設上傳設定用不到（說明與標籤由 `upload.py` 每天產生）。
 - 2026-12-08：做頻道橫幅。先下載 BBC News、Vox、TVBS NEWS、中央社、志祺七七等新聞頻道的橫幅當參考，畫了 10 款（`output/banner/`，`banners.html` 加 `render.py` 輸出 2560×1440，文字都放在正中央 1546×423 的全裝置可視範圍內），使用者選第 4 款（標誌＋「每天 07:00 更新」＋內容分類），已在 Studio 發布並從公開頻道頁確認。
+- 2026-12-10：使用者表示 12/9 影片的配樂（_steef 的烏克麗麗）不好、以後不要用，已從 `config/bgm.json` 的輪播清單移除（音檔留著）。清單變 11 首，依日期輪流的順序跟著改變。
