@@ -1,4 +1,4 @@
-"""抓取台灣新聞，輸出 work/<日期>/news.json。只用標準函式庫。
+"""抓取台灣新聞，輸出 work/<日期>/news.json。除了簡體轉繁體用 opencc-python-reimplemented，其餘只用標準函式庫。
 
 來源有兩種（見 FEEDS）：
 - RSS／Atom：直接有標題、摘要、連結。
@@ -52,10 +52,26 @@ SITEMAPS = [
     ("NOWnews", "https://www.nownews.com/newsSitemap-daily.xml", 25),
     ("聯合早報", "https://www.zaobao.com.sg/googlenews.xml", 10),
 ]
-# 國外媒體只收和台灣有關的（聯合早報一天四百多則，多數是新加坡、中國、國際新聞）；標題是簡體，照原文保留
+# 國外媒體只收和台灣有關的（聯合早報一天四百多則，多數是新加坡、中國、國際新聞）
 TITLE_MUST_MATCH = {"聯合早報": re.compile("台湾|台灣|臺灣|台北|两岸|台海|台积电|台股|赖清德|国民党|民进党|民众党|立法院|新台币")}
 # 對方 robots.txt 指定的抓取間隔（秒）；沒列的用 ARTICLE_DELAY_SEC
 OUTLET_DELAY_SEC = {"聯合早報": 10}
+# 原文是簡體的來源：標題與摘要轉成繁體再存（片尾來源卡、說明欄會顯示標題）。只換字、不換用詞，標題仍是原文的說法
+SIMPLIFIED_OUTLETS = {"聯合早報"}
+_s2tw = None
+
+
+def to_traditional(text: str) -> str:
+    global _s2tw
+    if _s2tw is None:
+        try:
+            from opencc import OpenCC
+            _s2tw = OpenCC("s2tw").convert
+        except ImportError:
+            log("沒有安裝 opencc-python-reimplemented，簡體標題照原文保留（pip install opencc-python-reimplemented）")
+            _s2tw = lambda t: t
+    # OpenCC 的台灣標準用「臺」，台灣媒體標題慣用「台」；彎引號換成台灣用的引號
+    return _s2tw(text).replace("臺", "台").translate(str.maketrans("“”‘’", "「」『』"))
 SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/")  # sitemap 裡不要的分類
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SMNEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
@@ -213,6 +229,8 @@ def main() -> int:
             if is_sitemap:
                 page = article_page(it["url"], OUTLET_DELAY_SEC.get(outlet, ARTICLE_DELAY_SEC))
                 it["summary"] = clean(meta(page, "og:description"))
+            if outlet in SIMPLIFIED_OUTLETS:
+                it["title"], it["summary"] = to_traditional(it["title"]), to_traditional(it["summary"])
             it["published"] = it["published"].astimezone(TZ).isoformat() if it["published"] else None
             news.append(it)
     for outlet, pages, link_pattern, limit in LISTINGS:
