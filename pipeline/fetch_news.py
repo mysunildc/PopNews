@@ -48,7 +48,14 @@ FEEDS = (
 SITEMAPS = [
     ("TVBS新聞網", "https://news.tvbs.com.tw/sitemap/news-sitemap", 25),
     ("東森新聞", "https://news.ebc.net.tw/sitemap/realtime.xml", 25),
+    # 2026-12-10 使用者從候選名單挑的兩家（robots.txt 當天查證：NOWnews 沒有 AI 限制；聯合早報明列允許 ClaudeBot，Crawl-delay 10）
+    ("NOWnews", "https://www.nownews.com/newsSitemap-daily.xml", 25),
+    ("聯合早報", "https://www.zaobao.com.sg/googlenews.xml", 10),
 ]
+# 國外媒體只收和台灣有關的（聯合早報一天四百多則，多數是新加坡、中國、國際新聞）；標題是簡體，照原文保留
+TITLE_MUST_MATCH = {"聯合早報": re.compile("台湾|台灣|臺灣|台北|两岸|台海|台积电|台股|赖清德|国民党|民进党|民众党|立法院|新台币")}
+# 對方 robots.txt 指定的抓取間隔（秒）；沒列的用 ARTICLE_DELAY_SEC
+OUTLET_DELAY_SEC = {"聯合早報": 10}
 SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/")  # sitemap 裡不要的分類
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SMNEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
@@ -136,14 +143,14 @@ def meta(page: str, prop: str) -> str:
     return found.group(2) if found else ""
 
 
-def article_page(url: str) -> str:
+def article_page(url: str, delay: float = ARTICLE_DELAY_SEC) -> str:
     try:
         return fetch(url).decode("utf-8", errors="replace")
     except Exception as exc:
         log(f"文章頁讀取失敗 {url}: {exc}")
         return ""
     finally:
-        time.sleep(ARTICLE_DELAY_SEC)
+        time.sleep(delay)
 
 
 def listing_items(outlet: str, pages: list[str], link_pattern: str, limit: int) -> list[dict]:
@@ -196,13 +203,16 @@ def main() -> int:
                 continue
             if is_sitemap and any(part in it["url"] for part in SKIP_PATHS):
                 continue
+            if outlet in TITLE_MUST_MATCH and not TITLE_MUST_MATCH[outlet].search(it["title"]):
+                continue
             seen.add(it["url"])
             usable.append(it)
         if is_sitemap:  # 平均取樣；摘要到文章頁讀
             usable = usable[::max(1, len(usable) // limit)]
         for it in usable[:limit]:
             if is_sitemap:
-                it["summary"] = clean(meta(article_page(it["url"]), "og:description"))
+                page = article_page(it["url"], OUTLET_DELAY_SEC.get(outlet, ARTICLE_DELAY_SEC))
+                it["summary"] = clean(meta(page, "og:description"))
             it["published"] = it["published"].astimezone(TZ).isoformat() if it["published"] else None
             news.append(it)
     for outlet, pages, link_pattern, limit in LISTINGS:
