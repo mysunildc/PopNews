@@ -1,6 +1,10 @@
-"""每日排程入口：抓新聞 → 改寫稿子 → 配音 → render → 上傳，全部用同一個日期。
+"""排程入口：抓新聞 → 改寫稿子 → 配音 → render → 上傳，全部用同一個執行代號。
 
-  python pipeline/run_daily.py [日期] [--privacy private|unlisted|public]
+  python pipeline/run_daily.py [日期] [--edition am|pm|week] [--privacy private|unlisted|public] [--no-upload]
+
+節目（config/editions.json）：am 早報（預設）、pm 晚報（只看當天 07:00 之後的新聞、避開早報主題）、
+week 一週回顧（不抓新聞，從本週各集挑 7 則）。晚報與回顧的工作檔在 work/<日期>-pm/、work/<日期>-week/。
+--no-upload：做到 render 為止，不上傳（測試用）。
 
 已有產出的步驟會略過，失敗後重跑會從中斷的步驟接續；要重做某一步就刪掉該步的產出檔。
 Windows 工作排程器用 pythonw.exe 執行（不開視窗），過程看 logs/popnews.log。
@@ -14,10 +18,11 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, log, run_date, work_dir  # noqa: E402
+from common import ROOT, editions, log, make_key, run_date, split_key, work_dir  # noqa: E402
 from write_script import drop_last_story as drop_story_fields  # noqa: E402
 
 PIPE = ROOT / "pipeline"
@@ -25,6 +30,7 @@ VIDEO = ROOT / "video"
 GSV_PY = Path(os.environ.get("GSV_DIR", Path.home() / "tools" / "GPT-SoVITS")) / ".venv" / "Scripts" / "python.exe"
 PY = Path(sys.executable).with_name("python.exe")  # 排程用 pythonw 啟動，子步驟仍用 python.exe
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 底下開子程序不要跳主控台視窗
+TAG = "每日"  # LOG 開頭的節目名；main() 依節目改成「晚報」「一週回顧」
 
 
 def run(name: str, cmd: list, cwd: Path = ROOT, timeout: int = 3600) -> None:
@@ -36,10 +42,10 @@ def run(name: str, cmd: list, cwd: Path = ROOT, timeout: int = 3600) -> None:
     if proc.returncode != 0:
         out = (proc.stderr or proc.stdout).decode("utf-8", errors="replace")
         raise RuntimeError(f"{name} 失敗（exit {proc.returncode}）：{out[-1500:]}")
-    log(f"[每日] {name} 完成，{time.time() - t0:.0f} 秒")
+    log(f"[{TAG}] {name} 完成，{time.time() - t0:.0f} 秒")
 
 
-MAX_VIDEO_SEC = 90   # 使用者指定的硬上限（2026-12-06）：盡量一分鐘，最長 1 分 30 秒
+# 影片長度硬上限在 config/editions.json 的 max_video_sec（使用者指定：早報、晚報 90 秒；一週回顧 180 秒）
 MIN_STORIES = 2
 
 
@@ -74,14 +80,14 @@ def drop_last_story(day: str) -> str:
     return dropped["headline"]
 
 
-def render(day: str, video: Path) -> None:
+def render(day: str, video: Path, max_sec: int, tag: str) -> None:
     run("產生 props", ["node", "scripts/build-props.mjs", day], cwd=VIDEO)
-    while (seconds := video_seconds(day)) > MAX_VIDEO_SEC:
+    while (seconds := video_seconds(day)) > max_sec:
         if len(json.loads((work_dir(day) / "script.json").read_text(encoding="utf-8"))["stories"]) <= MIN_STORIES:
-            raise RuntimeError(f"影片 {seconds:.1f} 秒，只剩 {MIN_STORIES} 則仍超過 {MAX_VIDEO_SEC} 秒，不 render")
-        log(f"[每日] 影片 {seconds:.1f} 秒，超過 {MAX_VIDEO_SEC} 秒，拿掉最後一則：{drop_last_story(day)}")
+            raise RuntimeError(f"影片 {seconds:.1f} 秒，只剩 {MIN_STORIES} 則仍超過 {max_sec} 秒，不 render")
+        log(f"[{tag}] 影片 {seconds:.1f} 秒，超過 {max_sec} 秒，拿掉最後一則：{drop_last_story(day)}")
         run("產生 props", ["node", "scripts/build-props.mjs", day], cwd=VIDEO)
-    log(f"[每日] 影片長度 {seconds:.1f} 秒")
+    log(f"[{tag}] 影片長度 {seconds:.1f} 秒")
     # 先寫到暫存檔再改名，render 中斷時不會留下會被當成「已完成」的半成品
     tmp = video.with_name(f"{day}.rendering.mp4")
     tmp.unlink(missing_ok=True)
@@ -98,7 +104,27 @@ def main() -> int:
             raise ValueError("--privacy 後面要接 private／unlisted／public")
         privacy = args[i:i + 2]
         del args[i:i + 2]
-    day = run_date([sys.argv[0], *args])
+    edition = None
+    if "--edition" in args:
+        i = args.index("--edition")
+        if i + 1 >= len(args) or args[i + 1] not in editions():
+            raise ValueError("--edition 後面要接 am／pm／week")
+        edition = args[i + 1]
+        del args[i:i + 2]
+    no_upload = "--no-upload" in args
+    args = [a for a in args if a != "--no-upload"]
+    day = run_date([sys.argv[0], *args])  # 這裡的 day 是執行代號：早報＝日期，晚報、回顧多 -pm／-week
+    if edition:
+        plain = split_key(day)[0]
+        if edition == "week" and not args:
+            # 週日 20:00 錯過、隔天才補跑時，仍然做剛結束的那一週：沒指定日期就退回最近的週日
+            today = date.fromisoformat(plain)
+            plain = (today - timedelta(days=(today.weekday() + 1) % 7)).isoformat()
+        day = make_key(plain, edition)
+    edition = split_key(day)[1]
+    cfg = editions()[edition]
+    global TAG
+    TAG = "每日" if edition == "am" else cfg["label"]
     wd = work_dir(day, create=True)
     video = ROOT / "output" / f"{day}.mp4"
     if not GSV_PY.exists():
@@ -109,17 +135,21 @@ def main() -> int:
         ("改寫稿子", wd / "script.json", lambda: run("改寫稿子", [PY, PIPE / "write_script.py", day])),
         ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
         ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day])),
-        ("render", video, lambda: render(day, video)),
+        ("render", video, lambda: render(day, video, cfg["max_video_sec"], TAG)),
         ("上傳", wd / "upload.json", lambda: run("上傳", [PY, PIPE / "upload.py", day, *privacy])),
     ]
-    log(f"[每日] {day} 開始")
+    if edition == "week":  # 一週回顧不抓新聞，直接用本週各集的稿子與新聞清單
+        steps = steps[1:]
+    if no_upload:
+        steps = steps[:-1]
+    log(f"[{TAG}] {day} 開始")
     t0 = time.time()
     for name, output, step in steps:
         if output.exists():
-            log(f"[每日] {name} 已有產出（{output.relative_to(ROOT)}），略過")
+            log(f"[{TAG}] {name} 已有產出（{output.relative_to(ROOT)}），略過")
             continue
         step()
-    log(f"[每日] {day} 全部完成，總耗時 {(time.time() - t0) / 60:.1f} 分鐘")
+    log(f"[{TAG}] {day} 全部完成，總耗時 {(time.time() - t0) / 60:.1f} 分鐘")
     return 0
 
 
@@ -127,5 +157,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as exc:
-        log(f"[每日] 失敗：{exc!r}")
+        log(f"[{TAG}] 失敗：{exc!r}")
         raise

@@ -43,6 +43,10 @@ export const bgmSchema = z.object({
 // Composition `PopNews` 的 props，由 --props 傳入
 export const popNewsSchema = z.object({
   date: z.string(),
+  // 節目名（晚報、一週回顧）；早報不給
+  edition: z.string().optional(),
+  // 開場畫面的則數文字（今天 4 則新聞／本週 7 則大新聞）
+  countText: z.string().optional(),
   title: z.string(),
   segments: z.array(segmentSchema),
   sources: z.array(sourceSchema),

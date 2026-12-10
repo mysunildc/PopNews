@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import FFMPEG_BIN, ROOT, log, run_date, work_dir  # noqa: E402
+from common import FFMPEG_BIN, ROOT, editions, log, run_date, split_key, work_dir  # noqa: E402
 
 SECRETS = ROOT / "secrets"
 CLIENT_FILE = SECRETS / "client_secret.json"
@@ -138,12 +138,14 @@ def upload(day: str, privacy: str | None) -> str:
     script = json.loads((out_dir / "script.json").read_text(encoding="utf-8"))
     cfg = json.loads((ROOT / "config" / "youtube.json").read_text(encoding="utf-8"))
     privacy = privacy or cfg["privacy"]
+    edition = split_key(day)[1]
+    edition_tags = [] if edition == "am" else [editions()[edition]["label"]]
 
     body = {
         "snippet": {
             "title": clean(script["video_title"], 100),
             "description": build_description(script, cfg, bgm_credit(day), image_credits(day)),
-            "tags": build_tags(script.get("tags", []) + cfg.get("extra_tags", [])),
+            "tags": build_tags(script.get("tags", []) + cfg.get("extra_tags", []) + edition_tags),
             "categoryId": cfg["category_id"],
             "defaultLanguage": "zh-Hant",
             "defaultAudioLanguage": "zh-Hant",

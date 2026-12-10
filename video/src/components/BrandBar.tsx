@@ -1,4 +1,8 @@
+import { createContext, useContext } from "react";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH, formatDate } from "../lib/theme";
+
+// 節目名（晚報、一週回顧）；早報是空字串。由 PopNewsVideo 提供，品牌列顯示在 PopNews 旁邊
+export const EditionContext = createContext("");
 
 // 品牌圖示：漸層圓角方塊＋白色對話泡泡（純 SVG）
 export const BrandMark: React.FC<{ size: number }> = ({ size }) => (
@@ -23,6 +27,7 @@ export const BrandMark: React.FC<{ size: number }> = ({ size }) => (
 // 頂部品牌列：左邊 PopNews，右邊日期（右緣停在安全區內）
 export const BrandBar: React.FC<{ date: string }> = ({ date }) => {
   const d = formatDate(date);
+  const edition = useContext(EditionContext);
   return (
     <div
       style={{
@@ -49,6 +54,21 @@ export const BrandBar: React.FC<{ date: string }> = ({ date }) => {
         >
           PopNews
         </div>
+        {edition ? (
+          <div
+            style={{
+              fontSize: 30,
+              fontWeight: 800,
+              color: COLORS.bgTop,
+              backgroundImage: `linear-gradient(90deg, ${COLORS.brand}, ${COLORS.brand2})`,
+              borderRadius: 999,
+              padding: "4px 18px 6px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {edition}
+          </div>
+        ) : null}
       </div>
       <div
         style={{

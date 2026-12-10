@@ -44,7 +44,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--no-audio") opts.noAudio = true;
   else if (a === "--no-bgm") opts.noBgm = true;
   else if (a === "--no-images") opts.noImages = true;
-  else if (/^\d{4}-\d{2}-\d{2}$/.test(a)) opts.date = a;
+  else if (/^\d{4}-\d{2}-\d{2}(-[a-z]+)?$/.test(a)) opts.date = a; // 執行代號：早報＝日期，晚報、一週回顧多 -pm／-week
   else fail(`看不懂的參數：${a}`);
 }
 if (!opts.date && !opts.script) fail("請給日期（YYYY-MM-DD）或 --script <路徑>");
@@ -55,8 +55,14 @@ const scriptPath = path.resolve(
 if (!fs.existsSync(scriptPath)) fail(`找不到 script.json：${scriptPath}`);
 const script = JSON.parse(fs.readFileSync(scriptPath, "utf8"));
 
-const date = opts.date ?? script.date;
-if (!date) fail("script.json 沒有 date 欄位，請用參數指定日期");
+// key 是執行代號（工作檔、音檔、照片、props 的資料夾／檔名都用它）；date 是畫面上顯示的日期
+const editions = JSON.parse(fs.readFileSync(path.join(REPO_DIR, "config", "editions.json"), "utf8"));
+if (!opts.date && !script.date) fail("script.json 沒有 date 欄位，請用參數指定日期");
+// 只給 --script 時，從稿子的日期與節目組出代號（稿子的 date 是純日期，節目另存在 edition）
+const key = opts.date ?? script.date + (editions[script.edition ?? "am"]?.suffix ?? "");
+const date = key.slice(0, 10);
+const edition = Object.values(editions).find((e) => e.suffix === key.slice(10));
+if (!edition) fail(`看不懂的執行代號：${key}`);
 
 // ---- 字數估長度（只算文字與數字，不算標點空白；與 src/lib/captions.ts 一致）----
 const spokenLength = (text) => (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
@@ -104,12 +110,12 @@ if (manifestPath && fs.existsSync(manifestPath)) {
     return { src, name: `${String(i).padStart(2, "0")}-${path.basename(src)}`, durationSec: item.durationSec };
   });
   // 複製到 public/audio/<日期>/（先清掉舊的，避免殘留）
-  const destDir = path.join(VIDEO_DIR, "public", "audio", date);
+  const destDir = path.join(VIDEO_DIR, "public", "audio", key);
   fs.rmSync(destDir, { recursive: true, force: true });
   fs.mkdirSync(destDir, { recursive: true });
   plan.forEach(({ src, name, durationSec }, i) => {
     fs.copyFileSync(src, path.join(destDir, name));
-    segments[i].audioSrc = `audio/${date}/${name}`;
+    segments[i].audioSrc = `audio/${key}/${name}`;
     segments[i].durationSec = durationSec;
   });
   audioUsed = true;
@@ -123,7 +129,7 @@ const imagesPath = path.join(path.dirname(scriptPath), "images.json");
 let imageCount = 0;
 if (!opts.noImages && fs.existsSync(imagesPath)) {
   const images = JSON.parse(fs.readFileSync(imagesPath, "utf8"));
-  const destDir = path.join(VIDEO_DIR, "public", "images", date);
+  const destDir = path.join(VIDEO_DIR, "public", "images", key);
   fs.rmSync(destDir, { recursive: true, force: true });
   stories.forEach((_, i) => {
     const img = images[`story${i + 1}`];
@@ -133,7 +139,7 @@ if (!opts.noImages && fs.existsSync(imagesPath)) {
     fs.mkdirSync(destDir, { recursive: true });
     fs.copyFileSync(src, path.join(destDir, path.basename(src)));
     const seg = segments[i + 1]; // segments[0] 是開場
-    seg.imageSrc = `images/${date}/${path.basename(src)}`;
+    seg.imageSrc = `images/${key}/${path.basename(src)}`;
     seg.imageCredit = img.outlet;
     imageCount++;
   });
@@ -159,7 +165,7 @@ if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
   const tracks = cfg.tracks ?? [];
   if (tracks.length > 0) {
     const dayNumber = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
-    const track = tracks[dayNumber % tracks.length];
+    const track = tracks[(dayNumber + (edition.bgm_offset ?? 0)) % tracks.length]; // 同一天的早報、晚報不要同一首
     const file = path.join(VIDEO_DIR, "public", "bgm", track.file);
     if (!fs.existsSync(file)) fail(`找不到背景音樂：${file}`);
     bgm = {
@@ -173,13 +179,15 @@ if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
 
 const props = {
   date,
+  ...(edition.suffix ? { edition: edition.label } : {}),
+  countText: edition.count_text.replace("{n}", String(stories.length)),
   title: script.video_title ?? `PopNews ${date}`,
   segments,
   sources,
   ...(bgm ? { bgm } : {}),
 };
 
-const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${date}.json`));
+const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${key}.json`));
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(props, null, 2) + "\n", "utf8");
 

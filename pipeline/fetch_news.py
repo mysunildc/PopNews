@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
-from common import TZ, log, run_date, work_dir
+from common import TZ, editions, log, run_date, split_key, work_dir
 
 CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "technology", "sport", "culture"]
 # （媒體、網址、最多取幾則）。沒收的原因（2026-12-04 實測）：
@@ -168,7 +168,13 @@ def listing_items(outlet: str, pages: list[str], link_pattern: str, limit: int) 
 
 def main() -> int:
     now = datetime.now(TZ)
-    out_dir = work_dir(run_date(sys.argv), create=True)
+    key = run_date(sys.argv)
+    day, edition = split_key(key)
+    out_dir = work_dir(key, create=True)
+    cutoff = now - MAX_AGE
+    since = editions()[edition].get("news_since")  # 晚報只要當天早報之後的新聞
+    if since:
+        cutoff = max(cutoff, datetime.fromisoformat(f"{day}T{since}:00+08:00"))
     seen, news, ok_feeds = set(), [], 0
     sources = [(*f, False) for f in FEEDS] + [(*f, True) for f in SITEMAPS]
     for outlet, url, limit, is_sitemap in sources:
@@ -186,7 +192,7 @@ def main() -> int:
                 it["url"] = base + it["url"].split("?")[0] if base else ""
             if not it["url"] or not it["title"] or it["url"] in seen:
                 continue
-            if it["published"] and now - it["published"] > MAX_AGE:
+            if it["published"] and it["published"] < cutoff:
                 continue
             if is_sitemap and any(part in it["url"] for part in SKIP_PATHS):
                 continue
@@ -208,7 +214,7 @@ def main() -> int:
             continue
         for it in items:
             # 列表頁混有舊文章，沒有時間的不收
-            if not it["title"] or it["url"] in seen or not it["published"] or now - it["published"] > MAX_AGE:
+            if not it["title"] or it["url"] in seen or not it["published"] or it["published"] < cutoff:
                 continue
             seen.add(it["url"])
             it["published"] = it["published"].astimezone(TZ).isoformat()

@@ -7,6 +7,7 @@ import {
   staticFile,
   useVideoConfig,
 } from "remotion";
+import { EditionContext } from "./components/BrandBar";
 import { Subtitles } from "./components/Subtitles";
 import { buildCaptions } from "./lib/captions";
 import { COLORS, VIDEO } from "./lib/theme";
@@ -59,6 +60,8 @@ const sceneName = (seg: Segment, storyIndex: number) => {
 
 export const PopNewsVideo: React.FC<PopNewsProps> = ({
   date,
+  edition,
+  countText,
   segments,
   sources,
   bgm,
@@ -69,6 +72,7 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
   let storyCounter = -1;
 
   return (
+    <EditionContext.Provider value={edition ?? ""}>
     <AbsoluteFill style={{ backgroundColor: COLORS.bgTop }}>
       {bgm ? (
         <Audio
@@ -91,7 +95,7 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
               durationInFrames={frames}
             >
               {seg.kind === "intro" ? (
-                <IntroScene date={date} stories={stories} />
+                <IntroScene date={date} stories={stories} edition={edition} countText={countText} />
               ) : seg.kind === "outro" ? (
                 <OutroScene date={date} />
               ) : (
@@ -117,5 +121,6 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
         ) : null}
       </Series>
     </AbsoluteFill>
+    </EditionContext.Provider>
   );
 };

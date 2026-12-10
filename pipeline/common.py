@@ -1,6 +1,7 @@
 """共用：時區、工作目錄、LOG（ISO 8601 開頭，>10MB rotate，保留 7 份）。"""
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,16 +15,35 @@ KEEP = 6  # popnews.log.1 ~ .6，加上本檔共 7 份
 FFMPEG_BIN = Path(os.environ.get("FFMPEG_SHARED_BIN", Path.home() / "tools" / "ffmpeg-8.1-shared" / "bin"))
 
 
-def run_date(argv: list[str]) -> str:
-    """取得本次執行日期：命令列第一個參數（YYYY-MM-DD），沒給就用今天（台灣時間）。
-    每日排程會把同一個日期傳給每個步驟，避免跨午夜時各步驟用到不同資料夾。"""
-    day = argv[1] if len(argv) > 1 else datetime.now(TZ).strftime("%Y-%m-%d")
+def editions() -> dict:
+    """三個節目的設定（config/editions.json）：am 早報、pm 晚報、week 一週回顧。"""
+    return json.loads((ROOT / "config" / "editions.json").read_text(encoding="utf-8"))
+
+
+def split_key(key: str) -> tuple[str, str]:
+    """執行代號 → （日期、節目）。早報的代號就是日期；晚報是 <日期>-pm；一週回顧是 <日期>-week。"""
+    day, suffix = key[:10], key[10:]
     datetime.strptime(day, "%Y-%m-%d")  # 格式不對就丟 ValueError
-    return day
+    for name, cfg in editions().items():
+        if cfg["suffix"] == suffix:
+            return day, name
+    raise ValueError(f"看不懂的執行代號：{key}")
 
 
-def work_dir(day: str, create: bool = False) -> Path:
-    path = ROOT / "work" / day
+def make_key(day: str, edition: str) -> str:
+    return day + editions()[edition]["suffix"]
+
+
+def run_date(argv: list[str]) -> str:
+    """取得本次的執行代號：命令列第一個參數（YYYY-MM-DD，晚報與一週回顧後面多 -pm／-week），沒給就用今天（台灣時間）的早報。
+    每日排程會把同一個代號傳給每個步驟，避免跨午夜時各步驟用到不同資料夾。"""
+    key = argv[1] if len(argv) > 1 else datetime.now(TZ).strftime("%Y-%m-%d")
+    split_key(key)
+    return key
+
+
+def work_dir(key: str, create: bool = False) -> Path:
+    path = ROOT / "work" / key
     if create:
         path.mkdir(parents=True, exist_ok=True)
     return path

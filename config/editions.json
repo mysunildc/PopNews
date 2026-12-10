@@ -1,0 +1,44 @@
+{
+ "am": {
+  "label": "早報",
+  "suffix": "",
+  "title_tag": "",
+  "intro_tail": "。",
+  "count_text": "今天 {n} 則新聞",
+  "max_body_chars": 270,
+  "rewrite_chars": 250,
+  "max_video_sec": 90,
+  "min_stories": 3,
+  "max_sources": 4,
+  "bgm_offset": 0
+ },
+ "pm": {
+  "label": "晚報",
+  "suffix": "-pm",
+  "title_tag": "晚報 ",
+  "intro_tail": "。",
+  "count_text": "今晚 {n} 則新聞",
+  "news_since": "07:00",
+  "max_repeats": 2,
+  "max_body_chars": 270,
+  "rewrite_chars": 250,
+  "max_video_sec": 90,
+  "min_stories": 3,
+  "max_sources": 4,
+  "bgm_offset": 5
+ },
+ "week": {
+  "label": "一週回顧",
+  "suffix": "-week",
+  "title_tag": "一週回顧 ",
+  "intro_tail": "，帶你回顧這一週的大新聞。",
+  "count_text": "本週 {n} 則大新聞",
+  "stories": 7,
+  "max_body_chars": 450,
+  "rewrite_chars": 400,
+  "max_video_sec": 180,
+  "min_stories": 5,
+  "max_sources": 2,
+  "bgm_offset": 3
+ }
+}

@@ -22,7 +22,9 @@ const CONTENT_BOTTOM = 1300;
 export const IntroScene: React.FC<{
   date: string;
   stories: Segment[];
-}> = ({ date, stories }) => {
+  edition?: string;
+  countText?: string;
+}> = ({ date, stories, edition, countText }) => {
   const { fps } = useVideoConfig();
   const d = formatDate(date);
 
@@ -81,7 +83,8 @@ export const IntroScene: React.FC<{
               color: COLORS.brand2,
             }}
           >
-            今天 {stories.length} 則新聞
+            {edition ? `${edition}｜` : ""}
+            {countText ?? `今天 ${stories.length} 則新聞`}
           </div>
         </Enter>
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
