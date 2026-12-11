@@ -24,6 +24,11 @@ LATIN = re.compile(r"[A-Za-z]")
 DIGITS = str.maketrans("0123456789", "零一二三四五六七八九")
 
 
+def letters(text: str) -> str:
+    """文字裡的英文字母，轉大寫接在一起（SpaceX 與 Space X 視為相同）。"""
+    return "".join(LATIN.findall(text)).upper()
+
+
 def _fold(syllable: str) -> str:
     """台灣口音常見的合併不算錯：捲舌（zh／z）、前後鼻音（in／ing、en／eng）。"""
     syllable = re.sub(r"^([zcs])h", r"\1", syllable)
@@ -76,6 +81,13 @@ class Checker:
             elif op == "insert" and not LATIN.search(text):  # 稿子有英文時，英文可能被聽成中文字，不算多唸
                 unclear.append("（多唸）" + "".join(got_chars[j1:j2]))
                 score += j2 - j1
+        # 英文：比對字母（不分大小寫）。逐字母唸的縮寫最容易唸錯，辨識器通常照聽到的字母寫（ADR 唸歪時寫成 AGL）
+        want_latin, got_latin = letters(text), letters(heard)
+        if want_latin:
+            missed = len(want_latin) - sum(m.size for m in SequenceMatcher(None, want_latin, got_latin, autojunk=False).get_matching_blocks())
+            if missed:
+                unclear.append(f"{want_latin}→{got_latin or '（沒聽到英文）'}")
+                score += missed
         for word, prob in words:
             if prob < LOW_PROB and CJK.search(word):
                 unclear.append(f"{word}（信心 {prob:.2f}）")
