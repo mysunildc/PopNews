@@ -134,7 +134,7 @@ def main() -> int:
         ("抓新聞", wd / "news.json", lambda: run("抓新聞", [PY, PIPE / "fetch_news.py", day])),
         ("改寫稿子", wd / "script.json", lambda: run("改寫稿子", [PY, PIPE / "write_script.py", day])),
         ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
-        ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day])),
+        ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day], timeout=7200)),
         ("render", video, lambda: render(day, video, cfg["max_video_sec"], TAG)),
         ("上傳", wd / "upload.json", lambda: run("上傳", [PY, PIPE / "upload.py", day, *privacy])),
     ]

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -144,32 +145,281 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
     pieces, sr = [], 0
     for sentence in split_sentences(text):
         tts_text = to_tts_text(sentence, converter)
-        best = None
-        sentence_tries = max(tries, LATIN_TRIES) if checker and re.search(r"[A-Za-z]", tts_text) else tries
-        for attempt in range(sentence_tries):
-            sr, audio = synthesize_once(tts, voice, tts_text, prompt_text, seed + attempt)
-            result = {"score": 0, "unclear": []}
-            if checker:
-                try:  # 回聽出錯就當作通過，不擋配音
-                    result = checker.check(tts_text, normalize(audio), sr)
-                except Exception as exc:
-                    log(f"回聽失敗，這句不檢查：{exc!r}")
-            rank = lambda r: (r.get("latin_missed", 0), r["score"])  # 先求英文字母唸對，再比其他
-            if best is None or rank(result) < rank(best[1]):
-                best = (audio, result)
-            if result["score"] == 0:
-                break
-            if attempt + 1 >= tries and not best[1].get("latin_missed"):
-                break  # 平常的次數用完，剩下的不是英文字母的問題
+        spliced = None
+        if checker and spoken_acronyms(tts_text):
+            spliced = synthesize_with_acronyms(tts, voice, tts_text, prompt_text, seed, tries, checker)
+        if spliced:
+            sr, audio, result, attempts = spliced
+        else:
+            sr, audio, result, attempts = best_take(tts, voice, tts_text, prompt_text, seed, tries, checker)
         if report is not None and checker:
-            report.append({"text": sentence, "tries": attempt + 1, "score": best[1]["score"],
-                           "unclear": best[1]["unclear"], "heard": best[1].get("heard", "")})
+            entry = {"text": sentence, "tries": attempts, "score": result["score"],
+                     "unclear": result["unclear"], "heard": result.get("heard", "")}
+            if result.get("acronyms"):
+                entry["acronyms"] = result["acronyms"]
+            report.append(entry)
         if pieces:
             pieces.append(np.zeros(int(SENTENCE_GAP_SEC * sr), dtype=np.float32))
-        pieces.append(best[0])
+        pieces.append(audio)
     if not pieces:
         raise RuntimeError(f"旁白是空的，無法合成：{text!r}")
     return sr, normalize(np.concatenate(pieces))
+
+
+def best_take(tts, voice: dict, tts_text: str, prompt_text: str, seed: int, tries: int, checker=None):
+    """同一句唸幾次、回聽，留最好的一版。回傳（取樣率、音訊、回聽結果、唸了幾次）。"""
+    best, sr = None, 0
+    sentence_tries = max(tries, LATIN_TRIES) if checker and re.search(r"[A-Za-z]", tts_text) else tries
+    for attempt in range(sentence_tries):
+        sr, audio = synthesize_once(tts, voice, tts_text, prompt_text, seed + attempt)
+        result = {"score": 0, "unclear": []}
+        if checker:
+            try:  # 回聽出錯就當作通過，不擋配音
+                result = checker.check(tts_text, normalize(audio), sr)
+            except Exception as exc:
+                log(f"回聽失敗，這句不檢查：{exc!r}")
+        rank = lambda r: (r.get("latin_missed", 0), r["score"])  # 先求英文字母唸對，再比其他
+        if best is None or rank(result) < rank(best[1]):
+            best = (audio, result)
+        if result["score"] == 0:
+            break
+        if attempt + 1 >= tries and not best[1].get("latin_missed"):
+            break  # 平常的次數用完，剩下的不是英文字母的問題
+    return sr, best[0], best[1], attempt + 1
+
+
+# ---- 英文縮寫：美式唸法轉成使用者的音色（P10，轉換在 acronym_voice.py） ----
+# 使用者 2026-12-11 試聽：GPT-SoVITS 唸逐字母縮寫時每個字母都重音、語調亂跳；改用英文 TTS 在句中唸，
+# 再用 Seed-VC 轉成使用者的音色，剪下縮寫接進中文句子。回聽字母不對就退回原本的整句合成
+ACRONYM = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,5}(?![A-Za-z0-9])")
+# 原本的唸法就好的（使用者：「AI 算正常」），以及唸成一個字的縮寫，照舊整句合成
+ACRONYM_KEEP = {"AI", "NATO", "NASA", "OPEC", "APEC", "ASEAN", "COVID", "OK"}
+ACRONYM_DIR = ROOT / "voice" / "acronyms"
+SEEDVC_PY = Path(os.environ.get("SEEDVC_PY", Path.home() / "tools" / "seed-vc-env" / ".venv" / "Scripts" / "python.exe"))
+ACRONYM_GAP_SEC = 0.04        # 縮寫和前後中文之間
+ACRONYM_TAIL_GAP_SEC = 0.06   # 縮寫結尾被剪斷時和下一個字的停頓（使用者 2026-12-12：0.12、0.08 秒都太長、聽得出停頓）
+ACRONYM_PAUSE_SEC = 0.25      # 縮寫和中文之間原本有逗號
+ACRONYM_TRIES = 3             # 依音高排名，最多試幾個候選
+MAX_NEW_ACRONYMS = 4          # 一次最多轉幾個新縮寫（實測 4 個共 23 分鐘）；其餘這次照舊整句合成，下次再轉
+F0_CEILING_HZ = 200           # 使用者中文的音高上限；前後中文量到的比這還高時多半是音高偵測錯（實測 277 Hz）
+PUNCT = "，、；：。！？,.;:!?"  # 縮寫和中文之間有這些才停頓；半形空格只是排版，照樣緊接
+FRAME_SEC = 0.02
+
+
+def spoken_acronyms(tts_text: str) -> list[str]:
+    """這句裡要改用美式唸法的縮寫（已轉好、不在保留清單）。"""
+    return [n for n in ACRONYM.findall(tts_text) if n not in ACRONYM_KEEP and any((ACRONYM_DIR / n).glob("*.wav"))]
+
+
+def prepare_acronyms(texts: list[str]) -> None:
+    """還沒轉過的縮寫交給 acronym_voice.py（Seed-VC 的虛擬環境，每個約 5 分鐘）；失敗就照舊整句合成。"""
+    names = sorted({n for t in texts for n in ACRONYM.findall(to_tts_text(t, None))} - ACRONYM_KEEP)
+    missing = [n for n in names if not (ACRONYM_DIR / n / "meta.json").exists()]  # 轉過（含失敗的）就不再轉
+    if not missing:
+        return
+    if not SEEDVC_PY.exists():
+        log(f"找不到 Seed-VC 的 python（{SEEDVC_PY}），縮寫 {'、'.join(missing)} 照舊整句合成")
+        return
+    if len(missing) > MAX_NEW_ACRONYMS:
+        log(f"新的英文縮寫太多，{'、'.join(missing[MAX_NEW_ACRONYMS:])} 這次照舊整句合成")
+        missing = missing[:MAX_NEW_ACRONYMS]
+    log(f"新的英文縮寫 {'、'.join(missing)}：轉成美式唸法（每個約 6 分鐘）")
+    try:
+        proc = subprocess.Popen([str(SEEDVC_PY), str(Path(__file__).with_name("acronym_voice.py")), *missing],
+                                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace")
+        try:
+            out, _ = proc.communicate(timeout=3600)
+        except subprocess.TimeoutExpired:
+            # Windows 只殺子程序不會連帶殺掉它開的 Seed-VC，用 taskkill /T 把整棵程序樹收掉
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            proc.communicate()
+            log("縮寫轉換超過 1 小時，已中止，照舊整句合成")
+            return
+        if proc.returncode != 0:
+            log(f"縮寫轉換失敗，照舊整句合成：{out[-600:]}")
+    except Exception as exc:  # 縮寫只是加分，不擋配音
+        log(f"縮寫轉換失敗，照舊整句合成：{exc!r}")
+
+
+def _frames(audio, sr: int):
+    import numpy as np
+    n = int(FRAME_SEC * sr)
+    m = len(audio) // n
+    return np.sqrt((audio[:m * n].reshape(m, n) ** 2).mean(axis=1) + 1e-12), n
+
+
+def _trim(audio, sr: int, thr: float = 0.06, pad: float = 0.02):
+    """去掉前後的靜音（低於最大音量 6% 的部分），前後各留 20 毫秒。"""
+    energy, n = _frames(audio, sr)
+    idx = (energy > thr * energy.max()).nonzero()[0]
+    if not len(idx):
+        return audio
+    return audio[max(0, idx[0] * n - int(pad * sr)): min(len(audio), (idx[-1] + 1) * n + int(pad * sr))]
+
+
+def _f0(audio, sr: int):
+    import librosa
+    import numpy as np
+    f, _, _ = librosa.pyin(audio, fmin=60, fmax=500, sr=sr, frame_length=2048, hop_length=int(0.01 * sr))
+    return f[~np.isnan(f)]
+
+
+def _limit(clip, sr: int, ref):
+    """先把縮寫的平均音量對齊中文，再逐段壓：任何 20 毫秒都不超過中文的第 90 百分位
+    （使用者 2026-12-11：OTP 的 O 突然很大聲很嚇人）。"""
+    import numpy as np
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    ref_e, _ = _frames(ref, sr)
+    voiced = ref_e[ref_e > 0.1 * ref_e.max()]
+    ce, n = _frames(clip, sr)
+    cv = ce[ce > 0.1 * ce.max()]
+    clip = clip * (np.sqrt((voiced ** 2).mean()) / np.sqrt((cv ** 2).mean()))
+    ce, n = _frames(clip, sr)
+    g = np.minimum(1.0, np.percentile(voiced, 90) / ce)
+    g = uniform_filter1d(minimum_filter1d(g, 5), 5)  # 往前後擴、再平滑，避免增益抖動
+    gain = np.repeat(g, n)
+    gain = np.concatenate([gain, np.full(len(clip) - len(gain), g[-1])])
+    return (clip * gain).astype(np.float32)
+
+
+def _soften_onset(audio, sr: int, ref, span: float = 0.3, fade: float = 0.03):
+    """縮寫後面那段中文是單獨合成的，開頭像新句子一樣重，緊接在縮寫後面會像突然爆出來
+    （使用者 2026-12-12 試聽 OTP 後的「驗」）：前 0.3 秒每 20 毫秒不超過中文有聲段的中位數，再淡入 30 毫秒。"""
+    import numpy as np
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    ref_e, _ = _frames(ref, sr)
+    ceiling = np.percentile(ref_e[ref_e > 0.1 * ref_e.max()], 50)
+    energy, n = _frames(audio, sr)
+    k = min(int(span / FRAME_SEC), len(energy))
+    g = np.ones_like(energy)
+    g[:k] = np.minimum(1.0, ceiling / energy[:k])
+    g = uniform_filter1d(minimum_filter1d(g, 3), 5)
+    g[k:] = 1.0
+    if k >= 5:  # 0.3 秒之後慢慢回到原音量，不要一格就跳回去
+        g[k - 5:k] = np.minimum(g[k - 5:k], np.linspace(g[k - 5], 1.0, 5))
+    gain = np.concatenate([np.repeat(g, n), np.ones(len(audio) - len(g) * n)])
+    out = (audio * gain).astype(np.float32)
+    f = min(int(fade * sr), len(out))
+    out[:f] *= np.linspace(0, 1, f, dtype=np.float32)
+    return out
+
+
+def acronym_candidates(name: str, sr: int, ceiling: float) -> list[tuple[float, str, "object"]]:
+    """讀出這個縮寫的候選，依音高扣分排序：超出中文音域、或相鄰 10 毫秒跳超過 0.15 個八度的扣分。"""
+    import numpy as np
+    import soundfile as sf
+    from scipy.signal import resample_poly
+    out = []
+    for path in sorted((ACRONYM_DIR / name).glob("*.wav")):
+        clip, csr = sf.read(path, dtype="float32")
+        if clip.ndim > 1:
+            clip = clip.mean(axis=1)
+        clip = _trim(resample_poly(clip, sr, csr).astype(np.float32), sr)
+        f0 = _f0(clip, sr)
+        if len(f0) < 10:  # 幾乎抓不到音高：剪錯或轉壞
+            continue
+        jump = float(np.max(np.abs(np.diff(np.log2(f0)))))
+        over = max(0.0, float(np.log2(np.percentile(f0, 98) / ceiling)))
+        out.append((over + max(0.0, jump - 0.15), path.stem, clip))
+    return sorted(out, key=lambda c: c[0])
+
+
+def split_acronym_segments(tts_text: str) -> tuple[list[list], set]:
+    """切成 ["zh", 文字]／["en", 縮寫] 的串列；pauses 是縮寫和中文之間原本有標點的位置（前一段、後一段的索引）。
+    縮寫旁的標點與空格從中文段拿掉，停頓由接音訊時另外加。"""
+    segs: list[list] = []
+    for i, tok in enumerate(re.split(f"({ACRONYM.pattern})", tts_text)):
+        if i % 2 and tok in spoken_acronyms(tok):
+            segs.append(["en", tok])
+        elif segs and segs[-1][0] == "zh":
+            segs[-1][1] += tok
+        else:
+            segs.append(["zh", tok])
+    pauses = set()
+    for i, seg in enumerate(segs):
+        if seg[0] != "zh":
+            continue
+        text = seg[1]
+        if i > 0:
+            stripped = text.lstrip(PUNCT + " ")
+            if stripped != text.lstrip(" "):
+                pauses.add((i - 1, i))
+            text = stripped
+        if i + 1 < len(segs):
+            stripped = text.rstrip(PUNCT + " ")
+            if stripped != text.rstrip(" "):
+                pauses.add((i, i + 1))
+            text = stripped
+        seg[1] = text
+    return segs, pauses
+
+
+def synthesize_with_acronyms(tts, voice: dict, tts_text: str, prompt_text: str, seed: int, tries: int, checker):
+    """中文部分各自合成，縮寫用轉好的美式唸法，接成一句後回聽；英文字母都對才採用，否則回傳 None。"""
+    import numpy as np
+    segs, pauses = split_acronym_segments(tts_text)
+    sr, attempts, zh_audio = 0, 0, {}
+    for i, (kind, text) in enumerate(segs):
+        if kind == "zh" and re.search(r"\w", text):
+            sr, audio, result, n = best_take(tts, voice, text, prompt_text, seed, tries, checker)
+            zh_audio[i] = _trim(audio, sr)
+            attempts = max(attempts, n)  # 回報用：重唸最多的那段
+    names = [t for k, t in segs if k == "en"]
+    if not zh_audio:  # 整句只有縮寫（太短的句子會併到前一句，實際上不會發生）
+        return None
+    ref = np.concatenate(list(zh_audio.values()))
+    f0 = _f0(ref, sr)
+    ceiling = min(F0_CEILING_HZ, float(np.percentile(f0, 95))) if len(f0) else F0_CEILING_HZ
+    cands = {n: acronym_candidates(n, sr, ceiling) for n in set(names)}
+    if not all(cands.values()):
+        log(f"縮寫 {'、'.join(n for n, c in cands.items() if not c)} 沒有可用的候選，這句照舊整句合成")
+        return None
+    best = None
+    for rank in range(ACRONYM_TRIES):
+        pieces, labels, soften = [], [], False
+        for i, (kind, text) in enumerate(segs):
+            if kind == "zh":
+                if i in zh_audio:
+                    pieces.append(_soften_onset(zh_audio[i], sr, ref) if soften else zh_audio[i])
+                soften = False
+            else:
+                score, label, clip = cands[text][min(rank, len(cands[text]) - 1)]
+                clip = _limit(clip, sr, ref)
+                energy, _ = _frames(clip, sr)
+                # 結尾沒自然收小（英文原句裡和下一個字連讀被剪斷）：補淡出、和下一個字多停一下，否則後面的字會擠上來
+                abrupt = 20 * np.log10(energy.max() / energy[-2:].mean()) < 12
+                if abrupt:
+                    fade = int(0.06 * sr)
+                    clip = clip.copy()
+                    clip[-fade:] *= np.linspace(1, 0, fade) ** 2
+                before = ACRONYM_PAUSE_SEC if (i - 1, i) in pauses else ACRONYM_GAP_SEC
+                after = ACRONYM_PAUSE_SEC if (i, i + 1) in pauses else ACRONYM_TAIL_GAP_SEC if abrupt else ACRONYM_GAP_SEC
+                # 前後是有聲的中文、或原本有標點（兩個縮寫之間的「、」）才加間隔；句首的縮寫前面不加
+                if i > 0 and ((i - 1) in zh_audio or (i - 1, i) in pauses):
+                    pieces.append(np.zeros(int(before * sr), dtype=np.float32))
+                pieces.append(clip)
+                if i + 1 < len(segs) and ((i + 1) in zh_audio or (i, i + 1) in pauses):
+                    pieces.append(np.zeros(int(after * sr), dtype=np.float32))
+                labels.append(f"{text}:{label}")
+                soften = abrupt and (i, i + 1) not in pauses
+        audio = np.concatenate(pieces).astype(np.float32)
+        try:
+            result = checker.check(tts_text, normalize(audio), sr)
+        except Exception as exc:
+            log(f"回聽失敗，縮寫這句照舊整句合成：{exc!r}")
+            return None
+        if result.get("latin_missed", 0) == 0 and (best is None or result["score"] < best[1]["score"]):
+            best = (audio, {**result, "acronyms": labels})
+            if result["score"] == 0:
+                break
+        if rank + 1 >= max(len(c) for c in cands.values()):
+            break
+    if best is None:
+        log(f"縮寫 {'、'.join(names)} 接進句子後回聽字母不對，這句照舊整句合成")
+        return None
+    log(f"縮寫 {'、'.join(best[1]['acronyms'])} 用美式唸法")
+    return sr, best[0], best[1], attempts
 
 
 PEAK_DBFS = -1.0  # 合成音量偏小（實測峰值約 -14 dBFS），每段拉到同樣的峰值
@@ -222,6 +472,8 @@ def main() -> int:
         log("找不到 opencc，旁白不轉簡體直接合成")
 
     t0 = time.time()
+    if voice.get("check_tries", DEFAULT_TRIES) > 0:  # 縮寫接進句子後要回聽，沒有回聽就不用
+        prepare_acronyms([text for _, text in segments])
     tts = load_engine(voice)
     log(f"GPT-SoVITS 模型載入完成（{voice['version']}），{time.time() - t0:.0f} 秒")
 
