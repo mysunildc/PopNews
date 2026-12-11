@@ -86,6 +86,9 @@ def to_tts_text(text: str, converter) -> str:
 
 
 SENTENCE_GAP_SEC = 0.3  # 句間停頓，與 GPT-SoVITS 自己切句時的預設相同
+# 英文字母沒唸對的句子最多唸幾次（超過平常的次數後，只有英文還沒對才繼續）。模型只學過中文，逐字母唸的縮寫（美式唸法，ADR 唸 A-D-R）常有字母唸歪：
+# 實測同一句各唸 6 次，ADR 唸對 3 次、OTP 只對 1 次（2026-12-11），所以多給幾次機會挑唸對的
+LATIN_TRIES = 12
 DEFAULT_TRIES = 5       # 每句最多唸幾次。實測「季報」8 次裡只有 2 次唸對，3 次不夠（2026-12-05）
 MIN_SENTENCE_CHARS = 8  # 太短的句子單獨合成容易不穩，併到前一句
 
@@ -142,7 +145,8 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
     for sentence in split_sentences(text):
         tts_text = to_tts_text(sentence, converter)
         best = None
-        for attempt in range(tries):
+        sentence_tries = max(tries, LATIN_TRIES) if checker and re.search(r"[A-Za-z]", tts_text) else tries
+        for attempt in range(sentence_tries):
             sr, audio = synthesize_once(tts, voice, tts_text, prompt_text, seed + attempt)
             result = {"score": 0, "unclear": []}
             if checker:
@@ -150,10 +154,13 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
                     result = checker.check(tts_text, normalize(audio), sr)
                 except Exception as exc:
                     log(f"回聽失敗，這句不檢查：{exc!r}")
-            if best is None or result["score"] < best[1]["score"]:
+            rank = lambda r: (r.get("latin_missed", 0), r["score"])  # 先求英文字母唸對，再比其他
+            if best is None or rank(result) < rank(best[1]):
                 best = (audio, result)
             if result["score"] == 0:
                 break
+            if attempt + 1 >= tries and not best[1].get("latin_missed"):
+                break  # 平常的次數用完，剩下的不是英文字母的問題
         if report is not None and checker:
             report.append({"text": sentence, "tries": attempt + 1, "score": best[1]["score"],
                            "unclear": best[1]["unclear"], "heard": best[1].get("heard", "")})

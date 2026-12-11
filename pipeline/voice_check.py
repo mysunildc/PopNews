@@ -68,12 +68,12 @@ class Checker:
         return [(w.word.strip(), w.probability) for s in segments for w in s.words]
 
     def check(self, text: str, audio, sr: int) -> dict:
-        """text 是實際送去合成的文字。回傳 {"score": 分數（0＝聽起來都對）, "unclear": [不清楚的字], "heard": 聽到的文字}。"""
+        """text 是實際送去合成的文字。回傳 {"score": 分數（0＝聽起來都對）, "unclear": [不清楚的字], "heard": 聽到的文字, "latin_missed": 沒唸對的英文字母數}。"""
         words = self.hear(audio, sr)
         heard = "".join(w for w, _ in words)
         want_chars, want = self.syllables(text)
         got_chars, got = self.syllables(heard)
-        unclear, score = [], 0.0
+        unclear, score, latin_missed = [], 0.0, 0
         for op, i1, i2, j1, j2 in SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
             if op in ("replace", "delete"):
                 unclear.append("".join(want_chars[i1:i2]) + "→" + ("".join(got_chars[j1:j2]) or "（沒聽到）"))
@@ -84,12 +84,12 @@ class Checker:
         # 英文：比對字母（不分大小寫）。逐字母唸的縮寫最容易唸錯，辨識器通常照聽到的字母寫（ADR 唸歪時寫成 AGL）
         want_latin, got_latin = letters(text), letters(heard)
         if want_latin:
-            missed = len(want_latin) - sum(m.size for m in SequenceMatcher(None, want_latin, got_latin, autojunk=False).get_matching_blocks())
-            if missed:
+            latin_missed = len(want_latin) - sum(m.size for m in SequenceMatcher(None, want_latin, got_latin, autojunk=False).get_matching_blocks())
+            if latin_missed:
                 unclear.append(f"{want_latin}→{got_latin or '（沒聽到英文）'}")
-                score += missed
+                score += latin_missed
         for word, prob in words:
             if prob < LOW_PROB and CJK.search(word):
                 unclear.append(f"{word}（信心 {prob:.2f}）")
                 score += LOW_PROB_COST
-        return {"score": score, "unclear": unclear, "heard": heard}
+        return {"score": score, "unclear": unclear, "heard": heard, "latin_missed": latin_missed}
