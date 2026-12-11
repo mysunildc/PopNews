@@ -305,24 +305,58 @@ def _soften_onset(audio, sr: int, ref, span: float = 0.3, fade: float = 0.03):
     return out
 
 
+# 英文唸法以母音開頭的字母（A＝ei、F＝ef、S＝es…）：發出聲音前不該有聲響
+VOWEL_START = set("AEFHILMNORSX")
+
+
+def _strip_noisy_lead(clip, sr: int, voiced) -> "object":
+    """母音開頭的縮寫，在第一個有聲音框之前若有 60 毫秒以上、不小於最大音量 -15 dB 的聲響，就是轉換出來的雜訊
+    （使用者 2026-12-12 試聽 OTP 有一版開頭 0.1 秒雜訊、聽起來有雜音），剪到發聲前 20 毫秒並淡入。"""
+    import numpy as np
+    first = int(np.argmax(voiced)) * int(0.01 * sr) if voiced.any() else 0
+    if first < int(0.06 * sr):
+        return clip
+    energy, n = _frames(clip, sr)
+    if 20 * np.log10(energy[:first // n].max() / energy.max()) < -15:
+        return clip
+    out = clip[max(0, first - int(0.02 * sr)):].copy()
+    fade = int(0.01 * sr)
+    out[:fade] *= np.linspace(0, 1, fade, dtype=np.float32)
+    return out
+
+
 def acronym_candidates(name: str, sr: int, ceiling: float) -> list[tuple[float, str, "object"]]:
-    """讀出這個縮寫的候選，依音高扣分排序：超出中文音域、或相鄰 10 毫秒跳超過 0.15 個八度的扣分。"""
+    """讀出這個縮寫的候選，依音高扣分排序：超出中文音域、或相鄰 10 毫秒跳超過 0.15 個八度的扣分。
+    meta.json 的 good（使用者試聽說好的）排最前面，bad（說有雜音的）不用。"""
+    import librosa
     import numpy as np
     import soundfile as sf
     from scipy.signal import resample_poly
+    meta_file = ACRONYM_DIR / name / "meta.json"
+    meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
+    good, bad = set(meta.get("good", [])), set(meta.get("bad", []))
     out = []
     for path in sorted((ACRONYM_DIR / name).glob("*.wav")):
+        if path.stem in bad:
+            continue
         clip, csr = sf.read(path, dtype="float32")
         if clip.ndim > 1:
             clip = clip.mean(axis=1)
         clip = _trim(resample_poly(clip, sr, csr).astype(np.float32), sr)
-        f0 = _f0(clip, sr)
+        f, voiced, _ = librosa.pyin(clip, fmin=60, fmax=500, sr=sr, frame_length=2048, hop_length=int(0.01 * sr))
+        if name[0] in VOWEL_START:
+            trimmed = _strip_noisy_lead(clip, sr, voiced)
+            if len(trimmed) != len(clip):
+                clip = trimmed
+                f, voiced, _ = librosa.pyin(clip, fmin=60, fmax=500, sr=sr, frame_length=2048,
+                                            hop_length=int(0.01 * sr))
+        f0 = f[~np.isnan(f)]
         if len(f0) < 10:  # 幾乎抓不到音高：剪錯或轉壞
             continue
         jump = float(np.max(np.abs(np.diff(np.log2(f0)))))
         over = max(0.0, float(np.log2(np.percentile(f0, 98) / ceiling)))
         out.append((over + max(0.0, jump - 0.15), path.stem, clip))
-    return sorted(out, key=lambda c: c[0])
+    return sorted(out, key=lambda c: (c[1] not in good, c[0]))
 
 
 def split_acronym_segments(tts_text: str) -> tuple[list[list], set]:
