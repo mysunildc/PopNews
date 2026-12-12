@@ -327,14 +327,14 @@ def _strip_noisy_lead(clip, sr: int, voiced) -> "object":
 
 def acronym_candidates(name: str, sr: int, ceiling: float) -> list[tuple[float, str, "object"]]:
     """讀出這個縮寫的候選，依音高扣分排序：超出中文音域、或相鄰 10 毫秒跳超過 0.15 個八度的扣分。
-    meta.json 的 good（使用者試聽說好的）排最前面，bad（說有雜音的）不用。"""
+    meta.json 的 good（使用者試聽說好的）照列出的順序排最前面，bad（說有雜音的）不用。"""
     import librosa
     import numpy as np
     import soundfile as sf
     from scipy.signal import resample_poly
     meta_file = ACRONYM_DIR / name / "meta.json"
     meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
-    good, bad = set(meta.get("good", [])), set(meta.get("bad", []))
+    good, bad = list(meta.get("good") or []), set(meta.get("bad") or [])
     out = []
     for path in sorted((ACRONYM_DIR / name).glob("*.wav")):
         if path.stem in bad:
@@ -356,7 +356,7 @@ def acronym_candidates(name: str, sr: int, ceiling: float) -> list[tuple[float, 
         jump = float(np.max(np.abs(np.diff(np.log2(f0)))))
         over = max(0.0, float(np.log2(np.percentile(f0, 98) / ceiling)))
         out.append((over + max(0.0, jump - 0.15), path.stem, clip))
-    return sorted(out, key=lambda c: (c[1] not in good, c[0]))
+    return sorted(out, key=lambda c: (good.index(c[1]) if c[1] in good else len(good), c[0]))
 
 
 def split_acronym_segments(tts_text: str) -> tuple[list[list], set]:
