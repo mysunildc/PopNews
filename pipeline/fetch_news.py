@@ -2,7 +2,7 @@
 
 來源有兩種（見 FEEDS）：
 - RSS／Atom：直接有標題、摘要、連結。
-- 新聞 sitemap（TVBS、東森沒有 RSS）：sitemap 只有標題、連結、時間，摘要另外到文章頁讀 og:description。
+- 新聞 sitemap（TVBS、東森沒有 RSS；風傳媒的 RSS 每天半夜清空）：sitemap 只有標題、連結、時間，摘要另外到文章頁讀 og:description。
 - 列表頁（台視沒有 RSS，sitemap 也停更）：從即時新聞列表頁取文章連結，標題、摘要、時間都到文章頁讀。
 
 每個來源限制則數，避免單一媒體佔掉大半清單。加新來源前先看對方的 robots.txt：
@@ -30,6 +30,7 @@ CNA_CATEGORIES = ["politics", "finance", "social", "local", "lifehealth", "techn
 # - 三立沒有 RSS；Yahoo 新聞的 RSS 沒標原始媒體，無法正確列來源
 # - 中視網站只有節目影片頁；年代沒有新聞網站；飛碟電台的「最新消息」是電台公告
 # - 自由時報、Newtalk 依使用者要求移除
+# - 風傳媒 2026-12-12 改用 sitemap：RSS 每天半夜清空，早報只抓得到幾則；robots.txt 也已禁止 RSS 所在的 /api/
 FEEDS = (
     [("中央社", f"https://feeds.feedburner.com/rsscna/{c}", 6) for c in CNA_CATEGORIES]
     + [("公視新聞網", "https://news.pts.org.tw/xml/newsfeed.xml", 25),
@@ -38,7 +39,6 @@ FEEDS = (
        ("科技新報", "https://technews.tw/feed/", 15),
        ("經濟日報", "https://money.udn.com/rssfeed/news/1001/5591?ch=money", 20),
        ("遠見雜誌", "https://www.gvm.com.tw/rss", 15),
-       ("風傳媒", "https://www.storm.mg/api/getRss/channel_id/2", 25),
        ("中天新聞網", "https://ctinews.com/rss/google-news.xml", 30),
        ("壹電視", "https://www.nexttv.com.tw/nRSS.xml", 30),
        ("中廣新聞網", "https://bccnews.com.tw/feed/", 10),
@@ -51,6 +51,8 @@ SITEMAPS = [
     # 2026-12-10 使用者從候選名單挑的兩家（robots.txt 當天查證：NOWnews 沒有 AI 限制；聯合早報明列允許 ClaudeBot，Crawl-delay 10）
     ("NOWnews", "https://www.nownews.com/newsSitemap-daily.xml", 25),
     ("聯合早報", "https://www.zaobao.com.sg/googlenews.xml", 10),
+    # 兩天約五百則；/lifestyle/ 是生肖、旅遊、名人排行這類，不收（SKIP_PATHS）
+    ("風傳媒", "https://www.storm.mg/sitemaps/1/article-news-1.xml", 25),
 ]
 # 國外媒體只收和台灣有關的（聯合早報一天四百多則，多數是新加坡、中國、國際新聞）
 TITLE_MUST_MATCH = {"聯合早報": re.compile("台湾|台灣|臺灣|台北|两岸|台海|台积电|台股|赖清德|国民党|民进党|民众党|立法院|新台币")}
@@ -72,7 +74,7 @@ def to_traditional(text: str) -> str:
             _s2tw = lambda t: t
     # OpenCC 的台灣標準用「臺」，台灣媒體標題慣用「台」；彎引號換成台灣用的引號
     return _s2tw(text).replace("臺", "台").translate(str.maketrans("“”‘’", "「」『』"))
-SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/")  # sitemap 裡不要的分類
+SKIP_PATHS = ("/entertainment", "/cars/", "/car/", "/travel/", "/lifestyle/")  # sitemap 裡不要的分類
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 SMNEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
 # 列表頁：（媒體、列表頁網址們、文章連結的 regex、最多取幾則）。台視文章編號是民國日期＋流水號＋一碼英數
@@ -82,8 +84,6 @@ LISTINGS = [
 ]
 TITLE_SUFFIX = re.compile(r"\s*[-｜|]\s*台視新聞網\s*$")
 ARTICLE_DELAY_SEC = 0.5  # 讀文章頁摘要時每則間隔，不要連續猛打對方網站
-# 風傳媒 RSS 的連結是相對路徑（/11187728?utm_source=rss），文章實際在 /article/<編號>（2026-12-04 實測）
-RELATIVE_LINK_BASE = {"風傳媒": "https://www.storm.mg/article"}
 ATOM = "{http://www.w3.org/2005/Atom}"
 UA = "Mozilla/5.0 (PopNews RSS reader)"
 MAX_AGE = timedelta(hours=24)
@@ -154,9 +154,13 @@ def parse_feed(outlet: str, data: bytes) -> list[dict]:
 
 
 def meta(page: str, prop: str) -> str:
-    """讀 <meta property="..." content="...">；單雙引號、大小寫都接受（台視用單引號和大寫 Property）。"""
-    found = re.search(rf"<meta[^>]+property=['\"]{re.escape(prop)}['\"][^>]+content=(['\"])(.*?)\1", page, re.I | re.S)
-    return found.group(2) if found else ""
+    """讀 <meta property="..." content="...">；單雙引號、大小寫都接受（台視用單引號和大寫 Property），
+    content 寫在 property 前面也接受（風傳媒）。"""
+    for tag in re.findall(r"<meta\b[^>]*>", page, re.I):
+        if re.search(rf"property=['\"]{re.escape(prop)}['\"]", tag, re.I):
+            found = re.search(r"content=(['\"])(.*?)\1", tag, re.I | re.S)
+            return found.group(2) if found else ""
+    return ""
 
 
 def article_page(url: str, delay: float = ARTICLE_DELAY_SEC) -> str:
@@ -210,10 +214,7 @@ def main() -> int:
         items.sort(key=lambda x: x["published"] or now, reverse=True)
         usable = []
         for it in items:
-            if it["url"].startswith("/"):
-                base = RELATIVE_LINK_BASE.get(outlet)
-                it["url"] = base + it["url"].split("?")[0] if base else ""
-            if not it["url"] or not it["title"] or it["url"] in seen:
+            if not it["url"].startswith("http") or not it["title"] or it["url"] in seen:
                 continue
             if it["published"] and it["published"] < cutoff:
                 continue
