@@ -9,6 +9,7 @@
 ## 一、功能圖
 
 ```mermaid
+%%{init: {"themeCSS": ".flowchart-link{stroke:#ff9800 !important;stroke-width:2.5px !important} .marker{fill:#ff9800 !important;stroke:#ff9800 !important}"}}%%
 flowchart TB
     APP(["PopNews 台灣新聞一分鐘"])
 
@@ -88,6 +89,7 @@ flowchart TB
 ## 二、系統圖
 
 ```mermaid
+%%{init: {"themeCSS": ".flowchart-link{stroke:#ff9800 !important;stroke-width:2.5px !important} .marker{fill:#ff9800 !important;stroke:#ff9800 !important}"}}%%
 flowchart TB
     X5["X5 Windows 工作排程器<br/>07:00／19:00／週日 20:00"]
 
