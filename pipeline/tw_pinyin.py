@@ -43,4 +43,9 @@ def apply(table_file: Path = TABLE) -> int:
         if new != pys:
             pp[word] = new
             changed += 1
+    # 詞條要被分詞切成一個詞才會套用；jieba 會把「倒是」切成「倒／是」，所以把詞登記進分詞詞典
+    import jieba_fast
+    for term in table:
+        if len(term) > 1:
+            jieba_fast.add_word(term)
     return changed
