@@ -1,16 +1,36 @@
 # PopNews
 
-每天自動產生「台灣新聞一分鐘」直式短影音（1080×1920），用使用者自己的聲音（GPT-SoVITS 聲音複製）唸稿，並上傳 YouTube Shorts。
+每天自動產生「台灣新聞一分鐘」直式短影音（1080×1920）並上傳 YouTube Shorts：抓台灣各家媒體的新聞，由 Claude 改寫成旁白稿，用使用者自己的聲音（GPT-SoVITS 聲音複製）配音，再用 Remotion 做成影片。個人自用，在自己的 Windows 電腦上每天自動執行。
+
+## 功能
+
+- **三個節目自動產出**：早報（每天 07:00）、晚報（每天 19:00）、一週回顧（週日 20:00），做完自動上傳到 YouTube「台灣新聞一分鐘」頻道。
+- **抓新聞與選稿**：17 家台灣媒體（RSS／新聞 sitemap／列表頁），由 Claude 從清單挑 3～5 則一般民眾最該知道、和台灣相關的新聞，越多家媒體報導的事件越優先。
+- **改寫旁白**：依 `config/style.md` 的風格用自己的話改寫，約一分鐘、硬上限 1 分 30 秒；開場先講一句當天最吸引人的新聞（hook），再接「HI! Pop News 來囉，今天是…」。
+- **本人聲音配音**：GPT-SoVITS 微調模型；中文用台灣讀音表修正讀音，逐字母唸的英文縮寫改用美式唸法再轉成本人音色；每句聽回檢查，唸錯就重唸。
+- **直式影片**：程式產生的圖卡與統計長條圖、每則一張來源報導照片（只取中央一部分並標出處）、阿拉伯數字字幕、真實樂器錄音的背景音樂，片尾列出新聞來源。
+- **上傳**：說明欄附新聞來源與 hashtag，標示 AI 合成內容；已上傳的不會重複上傳。
+
+## 重點
+
+- 電腦要開著且已登入，`claude` CLI 要維持登入（寫稿走 Claude 訂閱額度）；錯過排程時間（關機、睡眠）會在下次開機登入後補跑。
+- 這個 repo 是公開的。**不進 git**：`voice/`（使用者的錄音與聲音）、模型權重、`secrets/`（YouTube OAuth 憑證）、每天抓的新聞照片、`work/`、`output/`、`logs/`。
+- 稿子只用新聞摘要裡的事實、用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。每支影片片尾與說明欄都列出新聞來源。
+- 和台灣無關的外國新聞，每天（早晚報合計）最多一則，而且必須是會影響國際情勢的重大新聞。
+- 加新聞來源前先看對方的 `robots.txt`，明文禁止 AI 使用或點名封鎖 Claude 的不收（例外與已排除的名單見 `docs/news-sources.md`）。
+- 新聞照片受著作權保護：只取中央一部分（面積不超過原圖 2/3）並標出處，這只是縮小引用範圍、不等於取得授權；電視新聞截圖不使用（見智財局函釋）。
+- 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）。
+- 背景音樂只用真實樂器實錄、可放 YouTube 的授權（CC0 優先）。
 
 ## 流程
 
 ```
 pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每天 07:00）
 |
-├─[1]─ pipeline/fetch_news.py    抓 17 家媒體的 RSS／新聞 sitemap／列表頁（過去 24 小時，見「內容原則」）→ work/<日期>/news.json
+├─[1]─ pipeline/fetch_news.py    抓 17 家媒體的 RSS／新聞 sitemap／列表頁（過去 24 小時，見 docs/news-sources.md）→ work/<日期>/news.json
 ├─[2]─ pipeline/write_script.py  claude -p（走 Claude 訂閱額度）依 config/style.md 改寫成旁白稿 → script.json
 ├─[3]─ pipeline/fetch_images.py 每則新聞從來源文章頁取一張照片，只留中央一部分（最多原圖面積 2/3）→ images.json
-├─[4]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus，零樣本）用使用者聲音合成每段旁白 → work/<日期>/audio/
+├─[4]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus）用使用者聲音合成每段旁白 → work/<日期>/audio/
 ├─[5]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
 └─[6]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
 ```
@@ -23,27 +43,26 @@ pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每�
 | 晚報 | 每天 19:00「PopNews 晚報」 | `<日期>-pm` | 只抓當天 07:00 之後的新聞；和早報同主題、沒有新發展的最多 2 則（程式會拿掉多的），有後續發展的不算 |
 | 一週回顧 | 週日 20:00「PopNews 一週回顧」 | `<日期>-week` | 不抓新聞；從本週（週一到週日）早晚報挑 7 則，再從本週每天的新聞清單找後續報導更新內容；目標 2 分鐘、硬上限 3 分鐘 |
 
-手動跑：`python pipeline/run_daily.py [日期] --edition pm|week`；加 `--no-upload` 只做到影片、不上傳。一週回顧錯過週日、隔天補跑時會自動回到剛結束的那一週。
-
 ## 怎麼跑
 
 一次跑完（排程就是跑這個；已有產出的步驟會略過，失敗後重跑會從中斷處接續，要重做某步就刪掉該步的產出檔）：
 
 ```powershell
 python pipeline/run_daily.py                       # 日期可省略（預設今天）；測試可加 --privacy private
+python pipeline/run_daily.py [日期] --edition pm|week   # 晚報／一週回顧；加 --no-upload 只做到影片、不上傳
 pwsh -File pipeline/register_task.ps1               # 註冊／更新三個排程（早報 07:00、晚報 19:00、週日回顧 20:00）
 ```
 
-- 排程用 `pythonw.exe` 執行（不跳視窗），錯過時間（關機、睡眠）會在下次開機登入後補跑；電腦要開著且已登入，`claude` CLI 要維持登入。
-- 過程與錯誤都在 `logs/popnews.log`（`[每日]` 開頭的是排程本身）。全程約 10 分鐘。
-- `upload.py` 上傳前會用 ffprobe 檢查影片有沒有音軌，沒有就不傳。
+- 排程用 `pythonw.exe` 執行（不跳視窗）。一週回顧錯過週日、隔天補跑時會自動回到剛結束的那一週。
+- 過程與錯誤都在 `logs/popnews.log`（`[每日]` 開頭的是排程本身）。近期一集全程約 20～35 分鐘，配音最久。
+- 第一次使用或 token 失效時，先跑 `python pipeline/upload.py auth` 授權 YouTube（細節見 `docs/youtube.md`）。
 
 分步驟跑：
 
 ```powershell
 python pipeline/fetch_news.py 2026-11-29     # 日期可省略（預設今天）；同一次執行的各步驟要傳同一個日期
 python pipeline/write_script.py 2026-11-29   # 需要本機已登入 claude CLI；可用 POPNEWS_MODEL 換模型
-~/tools/GPT-SoVITS/.venv/Scripts/python.exe pipeline/tts.py 2026-11-29   # 約 4 分鐘（CPU）
+~/tools/GPT-SoVITS/.venv/Scripts/python.exe pipeline/tts.py 2026-11-29
 cd video
 node scripts/build-props.mjs 2026-11-29
 pnpm exec remotion render PopNews ../output/2026-11-29.mp4 --props=props/2026-11-29.json
@@ -51,74 +70,25 @@ cd ..
 python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.json；測試可加 --privacy private
 ```
 
-影片 render 方式見 `video/README.md`。LOG 在 `logs/popnews.log`。
-
-## YouTube 上傳
-
-- 頻道：「台灣新聞一分鐘」（品牌帳戶，頻道 ID `UCZ6oedrqScBQtodC7jxlwPg`）。名稱「PopNews」建立時被 YouTube 拒絕。
-- Google Cloud 專案 `PopNews`，OAuth 用戶端 `popnews-uploader`（電腦版），同意畫面已發布正式版（未驗證，會出現「未經驗證」警告，自用不影響）。首頁與隱私權政策放在 `https://bugaudi.cc/popnews/`。OAuth 憑證只存在本機 `secrets/`。
-- `secrets/client_secret.json`、`secrets/token.json` 不進 git。token 失效（例如在 Google 帳戶移除授權）時重跑 `python pipeline/upload.py auth`，用頻道擁有者的 Google 帳號登入、選「台灣新聞一分鐘」頻道同意。
-- 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）、非兒童專屬、類別「新聞與政治」。上傳完把影片 ID 寫進 `work/<日期>/upload.json`，重跑不會重複上傳。
-- 配額：videos.insert 每天 100 次（官方文件 2026-12-02 查證），每天一支足夠。
-- 頻道已在 2026-12-05 完成手機驗證，「中階功能」已啟用（自訂縮圖、超過 15 分鐘的影片、直播）。說明欄網址是否已變成可點的連結還沒確認。「進階功能」仍是「符合資格」，要另外通過進階驗證才會啟用。
-- 頻道設定用自動化 Chrome（已登入頻道擁有者帳號，`--remote-debugging-port=9222`）加 Playwright `connect_over_cdp` 操作 YouTube Studio；YouTube Data API 不能換頭像。
-- 營利（YouTube 合作夥伴計畫）門檻：1,000 位訂閱，加上 365 天內 4,000 小時觀看或 90 天內 1,000 萬次 Shorts 觀看（2026-12-05 讀 Studio 營利頁）。居住國家已設為台灣、已開啟「符合資格時通知」。達標後還要過營利政策審查：照同一範本大量產生、只唸 AI 稿子的內容，以及大量使用別人的照片影片，都可能被判定不符。
-
-## 背景音樂
-
-- 曲目清單在 `config/bgm.json`，檔案放 `video/public/bgm/`，`build-props.mjs` 依日期輪流選一首；整支影片循環播放，旁白時音量 `volume`（0.12），來源卡時 `sources_volume`（0.35），頭尾淡入淡出。有 `credit` 的曲目，`upload.py` 會在說明欄加「背景音樂：…」。
-- 只用真實樂器實錄、可放 YouTube 的授權（CC0 優先），要在原始頁面查到錄音證據。
-- 目前 11 首（原 12 首，_steef 那首 2026-12-10 依使用者意見停用；都是 Freesound CC0；前兩首 2026-12-02、後十首 2026-12-03 查證，每首的樂器與錄音器材記在 `config/bgm.json` 的 `instrument`、原始頁面在 `source`）：
-  - （已停用）_steef〈ukulele.wav〉：烏克麗麗指彈，頁面寫「Recorded with sansa clip」，作者標可循環。https://freesound.org/people/_steef/sounds/173122/
-  - Vassilis02〈ac. guitar loop.wav〉：木吉他，頁面寫「recorded Live on a ZOOM H5」。https://freesound.org/people/Vassilis02/sounds/565901/
-  - 2026-12-03 加入：木吉他指彈（kvgarlic）、卡林巴（SamuelGremaud、iluppai）、直立鋼琴（jay_mar）、曼陀林（Jackie-makes-noiz、t-man95）、峇里島甘美朗木琴（thedialogueproject）、手風琴（isohoo、EKVelika）、烏克麗麗（SeryLis）。
-- 下載的是 Freesound 的 HQ 預覽 mp3（不用登入），用 ffmpeg 剪掉頭尾靜音、`acompressor`（-26 dB、2.5:1）輕壓動態、`loudnorm` 統一到約 -20 LUFS（旁白約 -23 LUFS）。新增曲目也照這個處理。
-- 沒採用：sandib〈Ukulele in the morning〉原始音量 -49 LUFS、雜訊只低 13 dB，拉大會放大戶外雜音；公有領域古典錄音（Musopen，以及 Freesound 上的布拉姆斯搖籃曲音樂盒、巴哈）有被唱片公司 Content ID 誤認領的風險；翻彈流行歌、混了鼓組取樣或合成器的也不用；YouTube 音樂庫無法確認是不是真樂器錄音。
-
-## 內容原則
-
-- 新聞來源共 17 家（2026-12-10 加 NOWnews 與聯合早報），聯合早報原文是簡體，標題與摘要抓下來時轉成繁體（只換字、不換用詞，需要 `pip install opencc-python-reimplemented`；沒裝會照原文保留並記在 log），每天約 400 則，每家限制則數避免單一媒體佔掉大半清單。RSS：中央社（8 個分類各 6 則）、公視新聞網（25）、ETtoday新聞雲（30）、中央廣播電臺（30）、中天新聞網（30）、壹電視（30）、遠見雜誌（15）、科技新報（15）、鉅亨網（20）、經濟日報（20）、中廣新聞網（10）。沒有 RSS 的 TVBS新聞網、東森新聞、NOWnews（各 25）與聯合早報（10），以及 RSS 每天半夜清空的風傳媒（25，不收 `/lifestyle/` 生活分類），改讀新聞 sitemap，在 24 小時內平均取樣，摘要到文章頁讀 `og:description`。台視新聞網（約 25）沒有 RSS、sitemap 也停更，改從即時新聞列表頁取文章連結，標題、摘要、時間都到文章頁讀。
-- 加來源前先看對方的 `robots.txt`，明文禁止 AI 使用或點名封鎖 Claude 的不收。2026-12-04 查證不收的：聯合新聞網（聯合報系明文禁止 LLM／AI 與商業使用）、中時與華視（點名封鎖 Claude 等 AI 爬蟲）、報導者（明文禁止 AI 用途）、Google 新聞（RSS 路徑禁止抓取）。其他沒收的：中視（只有節目影片頁）、年代（沒有新聞網站）、飛碟（只有電台公告）、三立（沒有 RSS）、Yahoo（沒標原始媒體）；自由時報、Newtalk 依使用者要求移除。例外：經濟日報同屬聯合報系、同樣有禁止條款，使用者知情後仍指定加回（2026-12-04）。
-- 沒有外部的熱門排行：由 Claude 從清單裡挑 4 則（3～5 則），準則寫在 `write_script.py` 的 PROMPT：一般民眾最該知道、涵蓋不同類別、越多家媒體報導的事件越優先，來源盡量列不同媒體。
-- 稿子只用 RSS 摘要裡的事實，用自己的話改寫，不逐句改寫單篇報導；程式會丟掉不在輸入清單內的來源網址。
-- 畫面以程式產生的圖卡為主。2026-12-05 起依使用者決定，每則新聞加一張來源報導的照片：只取照片中央一部分（面積不超過原圖 2/3）、畫面與說明欄都標出處。新聞照片受著作權保護，裁切與標示出處只是縮小引用範圍，不等於取得授權；電視新聞截圖仍不使用（見智財局函釋）。
-- 每支影片片尾與說明欄列出新聞來源。
-- 聲音樣本（`voice/` 底下的錄音）與模型權重不進 git。
-- 開場白固定由 `write_script.py` 產生：「HI! Pop News 來囉，今天是二零二六年十二月二十五日星期五。」（年份逐字唸），稿子從第一則新聞直接開始。配音時「HI! Pop News 來囉」固定用 `voice/greeting.wav`（2026-12-08 起是使用者本人錄的招呼語，取自 `voice/v2/greeting-3.wav`；舊的合成版備份在 `voice/greeting-舊聲音.wav`；都不進 git，格式須為 32 kHz 單聲道），「今天是…」每天合成後接上；模型只用中文訓練，英文整句合成不穩（實測唸成「Top News」「Pop Muse」）。檔案不在時退回整句合成，並用 `SPEAK_AS` 把發音用文字改成「Hi, Pop News!」，字幕照原文。
-
-## 配音環境（本機，不進 git）
-
-- GPT-SoVITS：`~/tools/GPT-SoVITS`（bilibili/GPT-SoVITS commit `6d51ffc`），Python 3.11 venv（uv 建立，CPU 版 PyTorch），另補裝 `resampy`（官方 requirements 漏列）。
-- 預訓練模型由官方 HuggingFace `XXXXRT/GPT-SoVITS-Pretrained` 下載。
-- FFmpeg 共用程式庫：`~/tools/ffmpeg-8.1-shared`（BtbN autobuild-2026-11-28-13-45，SHA-256 已核對），torchcodec 需要。
-- 本機 BIOS 未開 VT-x，Docker Desktop 無法啟動，所以目前是原生安裝；開了 VT-x 後可改成「配音時才啟動 Docker」。
-- 聲音設定在 `config/voice.json`（2026-12-08 起用第三次微調的模型 `popnews2`，RØDE Wireless GO II 重錄 16 段訓練）；參考音 `voice/v2/ref-lively.wav`（第 15 段的「你知道嗎？台北今天的氣溫…最高紀錄耶。」6 秒，語氣較活潑）；`temperature` 1.0、`top_k` 15（使用者試聽後認為語調比 0.6／5 自然）。舊模型 `popnews-e15.ckpt`／`popnews_e8_s384.pth` 與舊參考音 `voice/ref-2.wav` 保留，要換回去只需改 `voice.json`。
-- 台灣讀音：GPT-SoVITS 中文前端用大陸讀音（淑 shū、星期 qī、垃圾 lājī）與大陸輕聲習慣（休息 xiū xi）。`config/tw_pinyin.json` 是台灣讀音表與「取消輕聲」詞表，由 `pipeline/build_tw_pinyin.py` 到萌典（教育部辭典資料）逐一查證產生；`pipeline/tw_pinyin.py` 在合成（`tts.py`）與訓練文字前處理時套進前端。要加字詞就改 `build_tw_pinyin.py` 的候選清單後重跑。
-- 回聽重唸（2026-12-04）：`tts.py` 逐句合成，每句用 faster-whisper（`voice_check.py`）聽回文字、和稿子比對無聲調拼音；對不上或辨識信心低於 0.5 就重唸，每句最多 5 次（`voice.json` 的 `check_tries`，設 0 關閉；原本 3 次，2026-12-05 實測不夠），留分數最好的一版，結果寫在 `work/<日期>/audio/voice-check.json`。配音時間從約 3 分鐘變成約 10～20 分鐘。限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
-- 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
-- 英文縮寫（2026-12-12）：逐字母唸的縮寫（ADR、OTP、CPI）改用美式唸法再轉成使用者音色（`pipeline/acronym_voice.py`，見 `ARCHITECTURE.md` 的 P10）。另一個環境 `~/tools/seed-vc-env/.venv`（Python 3.11，uv 建立）裝 Kokoro 0.9.4（hexgrad，Apache-2.0，美式男聲 `am_michael`）與 Seed-VC 的相依套件；Seed-VC 程式在 `~/tools/seed-vc-src`（Plachtaa/seed-vc，GPL-3.0，已封存，commit `51383efd`，執行前已做安全檢查：沒有讀取家目錄機密或對外傳資料，只從 HuggingFace 下載官方模型；campplus 權重比對過是官方 CAM++），要在它的目錄執行、模型下載到它的 `checkpoints/`。torch 是 2.15（2.6 以上 `torch.load` 預設只載權重），另設 `TORCH_FORCE_WEIGHTS_ONLY_LOAD=1`。`transformers` 因 Seed-VC 固定在 4.46.3 仍有已知漏洞，只在載入不可信模型時有影響。轉好的縮寫存在 `voice/acronyms/<縮寫>/`（使用者的聲音，不進 git），刪掉資料夾就會重轉。保留原本唸法的清單在 `tts.py` 的 `ACRONYM_KEEP`（AI、NATO、NASA 等）。 使用者試聽過的候選記在各縮寫的 `meta.json`：`good`（說好的，照列出的順序優先用，最好的放第一個）、`bad`（說有雜音的，不用）；要換掉某個縮寫的唸法，把那一版加進 `bad` 即可。
-
-## 微調聲音（只在補錄音後才需要重練，不是每天跑）
-
-```powershell
-$py = "$HOME/tools/GPT-SoVITS/.venv/Scripts/python.exe"
-& $py pipeline/voice_train.py prepare   # voice/第N段.wav（沒有就用 sample*.wav）→ 依停頓切句、辨識、對照 voice/朗讀稿.md 換成正確文字
-#   核對 work/voice-train/review.tsv（辨識結果 vs 採用文字），必要時直接改 list.txt
-& $py pipeline/voice_train.py train     # 官方前處理 + SoVITS 8 輪 + GPT 15 輪，完成後寫入 config/voice.json
-```
-
-- 錄音檔名用「第N段.wav」（N 國字或數字皆可，例 `第十四段.wav`、`第11段.wav`），每檔只對照朗讀稿那一段（含標題，唸了標題也對得上）；有分段檔時就不用舊的 `sample*.wav`。
-- 每次都從官方底模重練；含英文字母的句子會略過（中文前端會刪掉英文，跟聲音對不上）。
-- `GPT_weights_v2ProPlus/popnews-e15.ckpt` 每次重練會被覆蓋，要保留舊版請先另存（例 `popnews-C-e15.ckpt`）。
-- 模型存在 `~/tools/GPT-SoVITS/SoVITS_weights_v2ProPlus/`、`GPT_weights_v2ProPlus/`，`voice.json` 記相對路徑。
-- 2026-11-30 實測：2 分 15 秒錄音（32 句）→ SoVITS 57 分鐘、GPT 21 分鐘（CPU i5-6500）。訓練時間約與資料量成正比。
+影片 render 方式見 `video/README.md`。配音環境的安裝與微調聲音（只在補錄音後才需要重練）見 `docs/voice.md`。
 
 ## 目前狀態
 
-（2026-12-13）三個節目都已上線、每天自動跑：早報 07:00、晚報 19:00、週日 20:00 一週回顧，做完自動上傳到「台灣新聞一分鐘」頻道。
+（2026-12-14）三個節目都已上線、每天自動跑：早報 07:00、晚報 19:00、週日 20:00 一週回顧，做完自動上傳到「台灣新聞一分鐘」頻道。
 
 - 新聞：17 家媒體，選稿以台灣相關新聞為主，和台灣無關的外國新聞每天最多一則且須重大。
 - 配音：使用者的聲音（GPT-SoVITS 微調模型），中文讀音用台灣讀音表（`config/tw_pinyin.json`）修正；逐字母唸的英文縮寫改用美式唸法再轉成使用者音色。
-- 待處理：使用者回報部分字的聲調、發音不準（跌、期、籍、倒、艙，以及ㄡ韻母），處理中。
+- 待處理：使用者回報的讀音問題中，跌、「倒是」的倒已用讀音表修正；期、籍、艙與ㄡ韻母是聲音模型唸不準，還沒處理；「垃圾車」整個被切成一個詞時讀音表對不到，也還沒處理。
 
 每次工作的過程、使用者的決定與試聽結果記在 [`工作紀錄/`](工作紀錄/)（一天一個檔）。
+
+## 相關文件
+
+- `ARCHITECTURE.md`：功能圖與系統圖（方塊圖）。
+- `docs/news-sources.md`：新聞來源清單、各家抓法與則數、不收的來源與原因。
+- `docs/voice.md`：配音環境（GPT-SoVITS、Kokoro、Seed-VC）、聲音設定、台灣讀音、回聽重唸、英文縮寫、微調聲音。
+- `docs/youtube.md`：頻道、OAuth、上傳設定、配額、頻道功能與營利門檻、用 Studio 改頻道設定的方法。
+- `docs/bgm.md`：背景音樂的曲目、選曲條件與音檔處理方式。
+- `video/README.md`：影片 render 方式。
+- `config/style.md`：旁白的寫作風格。
+- `工作紀錄/`：每次工作的過程（一天一個檔）。
