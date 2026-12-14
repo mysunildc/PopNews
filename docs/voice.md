@@ -14,6 +14,7 @@
 
 - 目前用第三次微調的模型 `popnews2`（RØDE Wireless GO II 重錄 16 段訓練）；參考音 `voice/v2/ref-lively.wav`（第 15 段的「你知道嗎？台北今天的氣溫…最高紀錄耶。」6 秒，語氣較活潑）；`temperature` 1.0、`top_k` 15。
 - 舊模型 `popnews-e15.ckpt`／`popnews_e8_s384.pth` 與舊參考音 `voice/ref-2.wav` 保留，要換回去只需改 `voice.json`。
+- 語速 `speed_factor` 1.1（2026-12-14 使用者聽過 1.0／1.1／1.2 倍試聽後決定，稿子字數不變）。英文縮寫是預先轉好的音檔，仍是原速。
 - 斷句預設 `cut3`（只在句號切，整句一起生成，語調較連貫）；可在 `voice.json` 設 `text_split_method` 改回 `cut5`（每個標點都切）。
 
 ## 開場招呼語

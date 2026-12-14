@@ -2,7 +2,7 @@
  "version": "v2ProPlus",
  "ref_audio": "voice/v2/ref-lively.wav",
  "prompt_text": "你知道嗎？台北今天的氣溫，有可能打破十二月的最高紀錄耶。",
- "speed_factor": 1.0,
+ "speed_factor": 1.1,
  "seed": 42,
  "top_k": 15,
  "temperature": 1.0,
