@@ -3,6 +3,7 @@ import { Background } from "../components/Background";
 import { BrandBar, BrandMark } from "../components/BrandBar";
 import { Disclaimer } from "../components/Disclaimer";
 import { Enter } from "../components/Enter";
+import { SubscribeHint } from "../components/SubscribeHint";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH } from "../lib/theme";
 
 // 結尾：感謝收看＋明天見＋AI 合成語音聲明
@@ -60,7 +61,10 @@ export const OutroScene: React.FC<{ date: string }> = ({ date }) => {
             明天見！
           </div>
         </Enter>
-        <Enter delay={Math.round(0.8 * fps)} style={{ marginTop: 40 }}>
+        <Enter delay={Math.round(0.8 * fps)}>
+          <SubscribeHint />
+        </Enter>
+        <Enter delay={Math.round(1.0 * fps)} style={{ marginTop: 40 }}>
           <Disclaimer inline />
         </Enter>
       </div>

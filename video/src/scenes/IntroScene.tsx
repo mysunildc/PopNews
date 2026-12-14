@@ -4,8 +4,8 @@ import { BrandMark } from "../components/BrandBar";
 import { CategoryIcon } from "../components/CategoryIcon";
 import { Enter } from "../components/Enter";
 import { Phrases } from "../components/Phrases";
+import { SubscribeHint } from "../components/SubscribeHint";
 import {
-  CHANNEL_NAME,
   COLORS,
   FONT_FAMILY,
   SAFE,
@@ -153,31 +153,9 @@ export const IntroScene: React.FC<{
           })}
         </div>
         <Enter delay={Math.round((0.8 + stories.length * 0.18) * fps)}>
-          <SubscribeHint />
+          <SubscribeHint style={{ marginTop: 12 }} />
         </Enter>
       </div>
     </AbsoluteFill>
   );
 };
-
-// 訂閱提示（2026-12-14 使用者要求：開場明顯處提醒觀眾訂閱頻道）
-const SubscribeHint: React.FC = () => (
-  <div
-    style={{
-      marginTop: 12,
-      padding: "18px 28px",
-      borderRadius: 24,
-      background: `linear-gradient(90deg, ${COLORS.brand} 0%, ${COLORS.brand2} 100%)`,
-      color: "#FFFFFF",
-      textAlign: "center",
-      lineHeight: 1.3,
-    }}
-  >
-    <div style={{ fontSize: 36, fontWeight: 700 }}>
-      想在一分鐘內聽完每天的新聞？
-    </div>
-    <div style={{ fontSize: 48, fontWeight: 900 }}>
-      記得訂閱「{CHANNEL_NAME}」
-    </div>
-  </div>
-);
