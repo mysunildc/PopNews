@@ -9,6 +9,9 @@ const { fontFamily } = loadVariableFont("normal", {
 
 export const FONT_FAMILY = `${fontFamily}, sans-serif`;
 
+// YouTube 頻道名稱（開場的訂閱提示用）
+export const CHANNEL_NAME = "台灣新聞一分鐘";
+
 export const VIDEO = {
   width: 1080,
   height: 1920,

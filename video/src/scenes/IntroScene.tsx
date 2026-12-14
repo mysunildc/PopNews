@@ -5,6 +5,7 @@ import { CategoryIcon } from "../components/CategoryIcon";
 import { Enter } from "../components/Enter";
 import { Phrases } from "../components/Phrases";
 import {
+  CHANNEL_NAME,
   COLORS,
   FONT_FAMILY,
   SAFE,
@@ -18,6 +19,9 @@ import type { Segment } from "../schema";
 // 內容區下緣：留給字幕框
 const CONTENT_BOTTOM = 1300;
 
+// 超過這個則數（一週回顧 7 則）時卡片改緊湊版，騰出空間給訂閱提示
+const COMPACT_OVER = 5;
+
 // 開場：大品牌字、日期、今日新聞目錄
 export const IntroScene: React.FC<{
   date: string;
@@ -27,6 +31,7 @@ export const IntroScene: React.FC<{
 }> = ({ date, stories, edition, countText }) => {
   const { fps } = useVideoConfig();
   const d = formatDate(date);
+  const compact = stories.length > COMPACT_OVER;
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_FAMILY }}>
@@ -54,6 +59,10 @@ export const IntroScene: React.FC<{
                 fontWeight: 900,
                 letterSpacing: -2,
                 lineHeight: 1,
+                // 漸層字只畫在文字框內，p 的下半截超出框外會被切掉（2026-12-14 使用者回報）：
+                // 往下多留空間讓漸層畫得到，再用負邊距抵掉，版面位置不變
+                paddingBottom: "0.22em",
+                marginBottom: "-0.22em",
                 backgroundImage: `linear-gradient(90deg, ${COLORS.text} 0%, ${COLORS.text} 55%, ${COLORS.brand2} 100%)`,
                 backgroundClip: "text",
                 WebkitBackgroundClip: "text",
@@ -87,7 +96,13 @@ export const IntroScene: React.FC<{
             {countText ?? `今天 ${stories.length} 則新聞`}
           </div>
         </Enter>
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: compact ? 12 : 18,
+          }}
+        >
           {stories.map((s, i) => {
             const color = categoryColor(s.category);
             return (
@@ -97,7 +112,7 @@ export const IntroScene: React.FC<{
                     display: "flex",
                     alignItems: "center",
                     gap: 22,
-                    padding: "20px 26px",
+                    padding: compact ? "12px 26px" : "20px 26px",
                     borderRadius: 24,
                     backgroundColor: COLORS.card,
                     border: `2px solid ${COLORS.cardBorder}`,
@@ -106,8 +121,8 @@ export const IntroScene: React.FC<{
                   <div
                     style={{
                       flexShrink: 0,
-                      width: 64,
-                      height: 64,
+                      width: compact ? 56 : 64,
+                      height: compact ? 56 : 64,
                       borderRadius: 18,
                       backgroundColor: color,
                       display: "flex",
@@ -117,13 +132,13 @@ export const IntroScene: React.FC<{
                   >
                     <CategoryIcon
                       category={categoryKey(s.category)}
-                      size={40}
+                      size={compact ? 36 : 40}
                       color="#0A0F1F"
                     />
                   </div>
                   <div
                     style={{
-                      fontSize: 44,
+                      fontSize: compact ? 40 : 44,
                       fontWeight: 700,
                       lineHeight: 1.3,
                       color: COLORS.text,
@@ -137,7 +152,32 @@ export const IntroScene: React.FC<{
             );
           })}
         </div>
+        <Enter delay={Math.round((0.8 + stories.length * 0.18) * fps)}>
+          <SubscribeHint />
+        </Enter>
       </div>
     </AbsoluteFill>
   );
 };
+
+// 訂閱提示（2026-12-14 使用者要求：開場明顯處提醒觀眾訂閱頻道）
+const SubscribeHint: React.FC = () => (
+  <div
+    style={{
+      marginTop: 12,
+      padding: "18px 28px",
+      borderRadius: 24,
+      background: `linear-gradient(90deg, ${COLORS.brand} 0%, ${COLORS.brand2} 100%)`,
+      color: "#FFFFFF",
+      textAlign: "center",
+      lineHeight: 1.3,
+    }}
+  >
+    <div style={{ fontSize: 36, fontWeight: 700 }}>
+      想在一分鐘內聽完每天的新聞？
+    </div>
+    <div style={{ fontSize: 48, fontWeight: 900 }}>
+      記得訂閱「{CHANNEL_NAME}」
+    </div>
+  </div>
+);
