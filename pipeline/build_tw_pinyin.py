@@ -28,6 +28,9 @@ WORDS = ["垃圾", "頭髮", "星期", "企業", "質量", "研究", "危險", "
 # 2026-12-05 加收：識（shì；zhì 只用在「標識」等少數詞）、攜（xī）、儲（chú）、諷（fèng）——使用者回報「共識」唸成「共時」
 # 不收：誰（shéi、shuí 台灣都常用）、癌（辭典 yán，台灣口語多唸 ái）
 MULTI_OK = set("期微究質擁暫帆昔檔酵穴識攜儲諷")
+# 萌典除了本調還收了輕聲又音、但台灣口語唸本調的輕聲詞，一律取消輕聲
+# 2026-12-15 使用者回報：「部分」的分要四聲（萌典 bù fèn，又音 bù fen）
+FORCE_NOT_NEUTRAL = {"部分"}
 
 TONE = {"ā": "a1", "á": "a2", "ǎ": "a3", "à": "a4", "ē": "e1", "é": "e2", "ě": "e3", "è": "e4",
         "ī": "i1", "í": "i2", "ǐ": "i3", "ì": "i4", "ō": "o1", "ó": "o2", "ǒ": "o3", "ò": "o4",
@@ -86,7 +89,7 @@ def neutral_words_to_drop(review: list[str]) -> list[str]:
         finally:
             time.sleep(0.3)
         readings = [r for r in readings if len(r) == len(word)]
-        if readings and not any(r[-1].endswith("5") for r in readings):
+        if word in FORCE_NOT_NEUTRAL or (readings and not any(r[-1].endswith("5") for r in readings)):
             drop.append(word)
     review.append(f"輕聲詞：{len(drop)} 個取消輕聲（萌典標本調）")
     return drop
