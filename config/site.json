@@ -1,0 +1,6 @@
+{
+ "country": "tw",
+ "base_url": "https://bugaudi.cc/popnews/tw/",
+ "repo": "~/Documents/GitHub/bugaudi.cc",
+ "data_dir": "src/data/popnews/tw"
+}

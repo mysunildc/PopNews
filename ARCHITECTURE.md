@@ -46,11 +46,17 @@ flowchart TB
     F5_2["F5.2<br/>YouTube 授權登入"]
     F5 --- F5_1 --- F5_2
 
+    F6[["F6 新聞網站<br/>bugaudi.cc/popnews"]]
+    F6_1["F6.1<br/>每集一頁<br/>文字、來源、影片"]
+    F6_2["F6.2<br/>首頁列出各集<br/>最新在上"]
+    F6 --- F6_1 --- F6_2
+
     APP --> F1
     APP --> F2
     APP --> F3
     APP --> F4
     APP --> F5
+    APP --> F6
 
     classDef group fill:#37474f,stroke:#263238,color:#fff
     classDef done fill:#d9f2d9,stroke:#2e7d32,color:#000
@@ -58,9 +64,10 @@ flowchart TB
     classDef planned fill:#eeeeee,stroke:#888,color:#000,stroke-dasharray:5 5
     classDef changed fill:#ffe0e0,stroke:#c62828,color:#000,stroke-width:3px
     classDef ext fill:#e3ecf7,stroke:#4a6fa5,color:#000
-    class F1,F2,F3,F4,F5 group
+    class F1,F2,F3,F4,F5,F6 group
     class F1_1,F1_2,F1_3,F1_4,F1_5,F1_6,F4_1,F4_2,F4_3,F5_2 done
     class F2_1,F2_2,F2_3,F3_1,F3_2,F3_3,F3_4,F5_1 done
+    class F6_1,F6_2 done
 ```
 
 ### 功能清單
@@ -85,6 +92,8 @@ flowchart TB
 | F4.3 | 台灣讀音對照表 | 「垃圾」「和」等字照台灣讀音唸 | P5、D2 | 已上線 |
 | F5.1 | 註冊排程 | 一個指令建立或更新排程；本次要從 1 個時段變成 3 個 | X5 | 已上線 |
 | F5.2 | YouTube 授權登入 | token 失效時重新登入授權 | P6、X4 | 已上線 |
+| F6.1 | 每集一頁 | 每集上傳完，bugaudi.cc/popnews/<日期>/ 自動多一頁：各則新聞的文字稿、來源連結、內嵌的 YouTube 影片、AI 配音說明；Google 搜得到 | P11、X7 | 已上線 |
+| F6.2 | 首頁列出各集 | bugaudi.cc/popnews/ 列出所有集數（最新在上），保留原本 Google OAuth 需要的頻道介紹與隱私權政策連結 | P11、X7 | 已上線 |
 
 ## 二、系統圖
 
@@ -104,6 +113,7 @@ flowchart TB
         P6["P6 上傳"]
         P7["P7 聲音訓練"]
         P10["P10 英文縮寫配音<br/>美式唸法轉本人音色"]
+        P11["P11 網站發布<br/>每集轉成網頁資料"]
     end
 
     subgraph VID["video（Remotion）"]
@@ -123,6 +133,7 @@ flowchart TB
     X3["X3 GPT-SoVITS"]
     X4["X4 YouTube Data API"]
     X6["X6 Kokoro＋Seed-VC<br/>英文 TTS、聲音轉換"]
+    X7["X7 bugaudi.cc<br/>Astro＋Vercel"]
 
     X5 -->|"指定節目"| P1
     P8 -->|"時段、則數、長度"| P1
@@ -144,6 +155,8 @@ flowchart TB
     D2 --> PIPE
     PIPE <--> D1
     V2 --> D4
+    P6 -->|"影片網址"| P11
+    P11 -->|"git push"| X7
 
     classDef group fill:#37474f,stroke:#263238,color:#fff
     classDef done fill:#d9f2d9,stroke:#2e7d32,color:#000
@@ -153,10 +166,11 @@ flowchart TB
     classDef ext fill:#e3ecf7,stroke:#4a6fa5,color:#000
     class P4,P5,P7,V1,V2,D2,D3,D4 done
     class P1,P2,P3,P6,P8,P9,P10,D1 done
-    class X1,X2,X3,X4,X5,X6 ext
+    class X1,X2,X3,X4,X5,X6,X7 ext
+    class P11 done
 ```
 
-外部服務：X1 各家媒體的 RSS／新聞 sitemap／文章頁；X2 本機已登入的 `claude` CLI（走訂閱額度）；X3 本機的 GPT-SoVITS；X4 YouTube 上傳；X5 Windows 工作排程器（本次從 1 個觸發時間變成 3 個）；X6 本機的 Kokoro（美式英文 TTS）與 Seed-VC（聲音轉換），裝在 `~/tools/seed-vc-env` 獨立的 Python 環境，由 P10 以子程序呼叫。
+外部服務：X1 各家媒體的 RSS／新聞 sitemap／文章頁；X2 本機已登入的 `claude` CLI（走訂閱額度）；X3 本機的 GPT-SoVITS；X4 YouTube 上傳；X5 Windows 工作排程器（本次從 1 個觸發時間變成 3 個）；X6 本機的 Kokoro（美式英文 TTS）與 Seed-VC（聲音轉換），裝在 `~/tools/seed-vc-env` 獨立的 Python 環境，由 P10 以子程序呼叫。X7 使用者的個人網站 bugaudi.cc（另一個 repo：Astro 靜態網站，push 到 GitHub 後 Vercel 自動部署），PopNews 只寫它的 `/popnews/` 子目錄。
 
 ### 系統方塊清單
 
@@ -171,7 +185,8 @@ flowchart TB
 | P7 | 聲音訓練 | 用錄音訓練 GPT-SoVITS 模型 | `pipeline/voice_train.py` | 已上線 |
 | P10 | 英文縮寫配音 | 新方塊。旁白有逐字母唸的縮寫時：Kokoro 用三種英文句子唸、Seed-VC 轉成使用者音色（每個縮寫 6 個候選，約 6 分鐘，一次最多轉 4 個），存在 `voice/acronyms/` 之後重用。P5 合成前後的中文，挑音高最穩、不超出中文音域的候選，限制音量；結尾被剪斷就補淡出、停 0.06 秒並把下一個字的開頭放輕；回聽字母全對才採用，否則退回原本整句合成 | `pipeline/acronym_voice.py`（新）、`pipeline/tts.py` | 已上線 |
 | P8 | 節目設定 | 新方塊。三個節目各自的抓新聞時段、則數、長度目標與上限、標題與開場白 | `config/editions.json`（新） | 已上線 |
-| P9 | 已播紀錄 | 新方塊。讀當天早報的稿子（給晚報避重）、讀本週各集的稿子與每天的新聞清單（給週回顧選材、找後續） | `pipeline/history.py`（新） | 已上線 |
+| P9 | 已播紀錄 | 讀上一集的稿子（晚報讀當天早報、早報讀前一晚晚報，給避重用）、讀本週各集的稿子與每天的新聞清單（給週回顧選材、找後續） | `pipeline/history.py` | 已上線 |
+| P11 | 網站發布 | 新方塊。上傳完把這集的稿子、來源、YouTube 網址寫成 bugaudi.cc 專案裡的一個 JSON，commit＋push；失敗只記 log，不影響上傳，下一集會補送。第一次會把已上傳的各集補齊。YouTube 說明欄也會附上這一集的網站連結 | `pipeline/publish_site.py`、`config/site.json`；bugaudi.cc 的 `src/data/popnews/`、`src/pages/popnews/`、`src/lib/popnews.ts` | 已上線 |
 | V1 | 產生影片資料 | 算每段長度、選配樂、複製音檔與照片 | `video/scripts/build-props.mjs` | 已上線 |
 | V2 | 影片範本 | 開場、新聞、來源卡、片尾各場景，字幕與排版 | `video/src/` | 已上線 |
 | D1 | 每集工作檔 | 每集的新聞清單、稿子、音檔、上傳紀錄。本次晚報與週回顧各用自己的資料夾（`work/<日期>-pm/`、`work/<日期>-week/`），早報維持 `work/<日期>/` | `work/` | 已上線 |

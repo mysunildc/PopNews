@@ -74,8 +74,16 @@ def image_credits(day: str) -> list[str]:
             for key, img in sorted(images.items(), key=lambda kv: int(kv[0].removeprefix("story")))]
 
 
-def build_description(script: dict, cfg: dict, credit: str = "", images: list[str] | None = None) -> str:
+def site_url(key: str) -> str:
+    """這一集在網站上的網址（上傳後 publish_site.py 才發布，約一兩分鐘後可開）。沒有設定檔就不放。"""
+    file = ROOT / "config" / "site.json"
+    return f"{json.loads(file.read_text(encoding='utf-8'))['base_url']}{key}/" if file.exists() else ""
+
+
+def build_description(script: dict, cfg: dict, credit: str = "", images: list[str] | None = None, page: str = "") -> str:
     lines = [script.get("description", "").strip(), ""]
+    if page:  # 網站的文字稿頁：讓觀眾看全文與來源，也讓 Google 發現新頁面
+        lines += [f"文字稿與新聞來源整理：{page}", ""]
     lines.append("新聞來源：")
     seen = set()
     for story in script["stories"]:
@@ -144,7 +152,9 @@ def upload(day: str, privacy: str | None) -> str:
     body = {
         "snippet": {
             "title": clean(script["video_title"], 100),
-            "description": build_description(script, cfg, bgm_credit(day), image_credits(day)),
+            "description": build_description(script, cfg, bgm_credit(day), image_credits(day),
+                                             # 網站只發布公開的集數，私人／不公開上傳時放了連結會 404
+                                             site_url(day) if privacy == "public" else ""),
             "tags": build_tags(script.get("tags", []) + cfg.get("extra_tags", []) + edition_tags),
             "categoryId": cfg["category_id"],
             "defaultLanguage": "zh-Hant",
