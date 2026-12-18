@@ -1,6 +1,6 @@
 """已播紀錄：讀前幾集的稿子與每天抓的新聞清單。
 
-- 晚報要避開當天早報講過的主題 → morning_stories()
+- 早報、晚報要避開上一集講過的主題 → previous_edition()；晚報的外國新聞額度看當天早報 → morning_stories()
 - 一週回顧要從本週（週一到週日）各集挑新聞、找後續報導 → week_stories()、week_news()
 """
 from __future__ import annotations
@@ -20,6 +20,23 @@ def morning_stories(day: str) -> list[dict]:
     """當天早報的各則新聞（沒有早報就回傳空清單）。"""
     script = _load(make_key(day, "am"), "script.json")
     return script["stories"] if script else []
+
+
+def previous_edition(day: str, edition: str) -> tuple[str, list[dict]]:
+    """上一集（名稱、各則新聞）：晚報的上一集是當天早報；早報的上一集是前一天晚報，沒有就找前一天早報。
+    找不到就回傳空清單。使用者 2026-12-19 決定：和上一集重覆的新聞最多一則，有後續發展的不算。"""
+    if edition == "pm":
+        candidates = [(day, "am", "今天的早報")]
+    elif edition == "am":
+        yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        candidates = [(yesterday, "pm", "昨晚的晚報"), (yesterday, "am", "昨天的早報")]
+    else:
+        candidates = []
+    for d, ed, label in candidates:
+        script = _load(make_key(d, ed), "script.json")
+        if script and script.get("stories"):
+            return label, script["stories"]
+    return "", []
 
 
 def week_days(day: str) -> list[str]:

@@ -1,6 +1,7 @@
 """用 Claude Code（`claude -p`，走訂閱額度）把新聞改寫成短影音旁白稿。
 
-早報、晚報：輸入 work/<代號>/news.json、config/style.md；晚報另外讀當天早報的稿子，主題最多重覆 2 則（有後續發展的不算）。
+早報、晚報：輸入 work/<代號>/news.json、config/style.md；另外讀上一集的稿子（晚報讀當天早報、早報讀前一晚的晚報），
+和上一集同主題的最多 1 則（有後續發展的不算）。
 一週回顧：不抓新聞，從本週各集的稿子挑 7 則，再從本週每天的新聞清單找後續報導來更新內容（分兩次問 Claude）。
 輸出：work/<代號>/script.json
 """
@@ -38,9 +39,10 @@ SCHEMA = {
     "additionalProperties": False,
     "required": ["hook", "video_title", "stories", "outro", "description", "tags", "hashtags"],
     "properties": {
-        "hook": {"type": "string", "description": "影片第一句話（在招呼語之前），12～20 個字，一句講完"},
-        "video_title": {"type": "string", "description": "YouTube 標題的新聞部分，30 字內，用頓號串起二到三則重點；"
-                        "不含 hashtag、不要寫 PopNews 與日期（程式會自動在前面加上「PopNews 年/月/日｜」）"},
+        "hook": {"type": "string", "description": "影片第一句話，12～20 個字，一句講完"},
+        "video_title": {"type": "string", "description": "YouTube 標題的新聞部分，30 字內，用頓號串起二到三則重點，"
+                        "第一個重點就是 hook 講的那則，寫成最讓人想點進來的說法；不含 hashtag、不要寫 PopNews、頻道名與日期"
+                        "（程式會自動在後面加上「｜台灣新聞一分鐘 月/日 早報」）"},
         "stories": {
             "type": "array", "minItems": 3, "maxItems": 5,
             "items": {
@@ -87,7 +89,7 @@ PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是{
 任務：
 1. 頻道名稱是「台灣新聞一分鐘」，要精選和台灣相關的新聞。挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。**和台灣無關的外國新聞原則上不選，只有重大到會影響整個國際情勢的（例：大國之間開戰或停戰、美國升息這種影響全球市場的消息）才能選，而且每天最多一則（早報、晚報合計）**；一般的外國新聞（例：以色列換總理）不選。和台灣有關的事、和台灣相關的人物或公司在國外的發言或行為（例：黃仁勳在美國國會作證）都算台灣的新聞。每則的 taiwan 欄要照實填。
 2. 依照下方「旁白風格」用你自己的話改寫。**只能使用輸入摘要裡寫到的事實**，不可補充摘要以外的細節、數字、人名或推測；不逐句改寫單一篇報導，要用自己的句子重新敘述重點。
-3. 影片順序是：hook → 招呼語與日期（程式固定加上「HI! Pop News 來囉，今天是…」，你不用寫）→ 各則新聞 → outro。hook 是觀眾滑到影片時聽到的第一句話，決定他要不要滑走：從今天最吸引人的那則新聞挑一個最讓人想聽下去的事實，用一句 12～20 個字的話丟出來（例：「川普離場，竟然把金鏟子帶走了！」），不要打招呼、不要報日期、不要用「今天要講」這類開場。hook 講的那則新聞要排在第一則，第一則 narration 接著把事情講清楚，不要重複 hook 的句子。hook 同樣只能用摘要裡的事實，不可誇大或製造懸疑騙點擊；如果第一則是有人傷亡等嚴肅新聞，hook 就平實地講重點。全部旁白（hook＋所有 narration＋outro）合計 210～260 個字，加上開場大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
+3. 影片順序是：hook → 各則新聞 → outro。hook 之後直接進第一則，沒有招呼語、也不唸日期（日期只顯示在畫面上）。hook 是觀眾滑到影片時聽到的第一句話，決定他要不要滑走：從今天最吸引人的那則新聞挑一個最讓人想聽下去的事實，用一句 12～20 個字的話丟出來（例：「川普離場，竟然把金鏟子帶走了！」），不要打招呼、不要報日期、不要用「今天要講」這類開場。hook 講的那則新聞要排在第一則，第一則 narration 接著把事情講清楚，不要重複 hook 的句子。hook 同樣只能用摘要裡的事實，不可誇大或製造懸疑騙點擊；如果第一則是有人傷亡等嚴肅新聞，hook 就平實地講重點。全部旁白（hook＋所有 narration＋outro）合計 210～260 個字，大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文（配音會照美式唸法逐字母唸，例：ADR 唸成 A-D-R），不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
@@ -124,12 +126,16 @@ def zh_weekday(day: str) -> str:
     return "星期" + "一二三四五六日"[date.fromisoformat(day).weekday()]
 
 
-def intro_text(day: str, hook: str = "", tail: str = "。") -> str:
+def intro_text(day: str, hook: str = "", tail: str = "。", greeting: bool = True) -> str:
     """開場段：hook（模型寫的第一句，使用者 2026-12-06 同意放在招呼語之前，讓觀眾一開始就聽到新聞）
-    ＋固定招呼語與日期（使用者指定的唸法，不交給模型寫）。"""
+    ＋固定招呼語與日期（使用者指定的唸法，不交給模型寫）。
+    greeting=False（早報、晚報，使用者 2026-12-19 同意）：只唸 hook 就直接進第一則，日期只顯示在畫面上。
+    Studio 數據：觀眾平均只看 11～24 秒，招呼語和日期佔掉開場約一半。hook 被拿掉時仍唸招呼語，開場才不會是空的。"""
     hook = hook.strip()
     if hook and hook[-1] not in "。！？":
         hook += "！"
+    if hook and not greeting:
+        return hook
     return f"{hook}HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}{tail}"
 
 
@@ -139,14 +145,17 @@ def clean_hashtags(raw: list) -> list[str]:
     return list(dict.fromkeys(t for t in tags if 2 <= len(t) <= 12))[:3]
 
 
-# 模型自己加在標題前後的「PopNews 12/5｜」「｜PopNews」，或程式先前加過的「PopNews 晚報 2026/12/10｜」；拿掉後由程式統一加
-TITLE_TAG = re.compile(r"^\s*PopNews\s*(?:早報|晚報|一週回顧)?[\s\d/／.-]*[｜|]\s*|\s*[｜|]\s*PopNews[\s\d/／.-]*$", re.IGNORECASE)
+CHANNEL_NAME = "台灣新聞一分鐘"
+# 模型自己加在標題前後的「PopNews 12/5｜」「｜PopNews」「｜台灣新聞一分鐘 12/5」，或舊格式「PopNews 晚報 2026/12/10｜」；拿掉後由程式統一加
+TITLE_TAG = re.compile(r"^\s*PopNews\s*(?:早報|晚報|一週回顧)?[\s\d/／.-]*[｜|]\s*"
+                       r"|\s*[｜|]\s*(?:PopNews|台灣新聞一分鐘)[\s\d/／.-]*(?:早報|晚報|一週回顧)?\s*$", re.IGNORECASE)
 
 
 def video_title(day: str, raw: str, tag: str = "") -> str:
-    """固定的標題開頭（使用者指定，2026-12-05）：PopNews 2026/12/5｜台積電…；晚報、一週回顧在日期前多一個節目名。"""
-    y, m, d = (int(x) for x in day.split("-"))
-    return f"PopNews {tag}{y}/{m}/{d}｜{TITLE_TAG.sub('', raw).strip()}"
+    """標題＝新聞重點在前、頻道名與日期在後（使用者 2026-12-19 同意；手機上標題前段最顯眼，要留給新聞）：
+    普發一萬過年前有望入帳、殺警案二審改判無期｜台灣新聞一分鐘 12/18 晚報。舊格式（2026-12-05）是「PopNews 2026/12/5｜…」。"""
+    _, m, d = (int(x) for x in day.split("-"))
+    return f"{TITLE_TAG.sub('', raw).strip()}｜{CHANNEL_NAME} {m}/{d} {tag}".rstrip()
 
 
 def find_claude() -> str:
@@ -242,36 +251,42 @@ def retitle(script: dict) -> None:
     script["description"] = f"{lead}：{'、'.join(heads)}。"
 
 
-# ---- 晚報：避開早報講過的主題 ----
-PM_RULES = """
+# ---- 早報、晚報：避開上一集講過的主題 ----
+# 使用者 2026-12-19 決定：和上一集（晚報→當天早報、早報→前一晚的晚報）同主題的最多 1 則，有後續發展的不算。
+# Studio 數據：早報重講前一晚的新聞時，續看比率掉到 37% 以下，觀看只有一兩百
+PREV_RULES = """
 
-【晚報規則】這是晚上七點的晚報，上面的新聞清單是今天早上七點之後的報導。今天的早報已經講過下面這幾則。晚報要以早報沒講過的主題為主：
-- 每則都要填 repeat_of：和早報第幾則是同一個主題就填那一則的編號，都不是就填 0。
-- 和早報同主題、白天又沒有新發展的，整支最多 {max_repeats} 則；這種重覆的新聞要盡量引用早報沒用過的媒體。
-- 同主題但白天有後續新發展（新的數字、決定、回應、結果）的，followup 填 true，旁白只講新發展，不要重講早上講過的內容；這種不算在 {max_repeats} 則的限制內。沒有新發展就填 false。
-- 結尾改成說晚安、明天早上見。
+【避免重覆】{prev}已經講過下面這幾則。這一集要以{prev}沒講過的主題為主：
+- 每則都要填 repeat_of：和{prev}第幾則是同一個主題就填那一則的編號，都不是就填 0。
+- 和{prev}同主題、又沒有新發展的，整支最多 {max_repeats} 則；這種重覆的新聞要盡量引用{prev}沒用過的媒體。
+- 同主題但有後續新發展（新的數字、決定、回應、結果）的，followup 填 true，旁白只講新發展，不要重講{prev}講過的內容；這種不算在 {max_repeats} 則的限制內。沒有新發展就填 false。
+- hook 不要用和{prev}重覆、又沒有新發展的那則。
 
-今天早報講過的：
-{morning}
+{prev}講過的：
+{stories}
+"""
+
+PM_TAIL = """
+【晚報】這是晚上七點的晚報，上面的新聞清單是今天早上七點之後的報導。結尾改成說晚安、明天早上見。
 """
 
 
-def pm_schema() -> dict:
+def repeat_schema() -> dict:
     schema = copy.deepcopy(SCHEMA)
     story = schema["properties"]["stories"]["items"]
-    story["properties"]["repeat_of"] = {"type": "integer", "description": "和早報第幾則同主題；不是就填 0"}
-    story["properties"]["followup"] = {"type": "boolean", "description": "同主題且白天有後續新發展才填 true"}
+    story["properties"]["repeat_of"] = {"type": "integer", "description": "和上一集第幾則同主題；不是就填 0"}
+    story["properties"]["followup"] = {"type": "boolean", "description": "同主題且有後續新發展才填 true"}
     story["required"] += ["repeat_of", "followup"]
     return schema
 
 
 def limit_repeats(script: dict, max_repeats: int) -> None:
-    """和早報同主題、又沒有新發展的，只留前 max_repeats 則（使用者 2026-12-10 指定最多 2 則）。"""
+    """和上一集同主題、又沒有新發展的，只留前 max_repeats 則（使用者 2026-12-10 指定晚報最多 2 則，2026-12-19 改成早晚報都最多 1 則）。"""
     kept, repeats = [], 0
     for index, story in enumerate(script["stories"]):
         plain = story.get("repeat_of", 0) > 0 and not story.get("followup")
         if plain and repeats >= max_repeats:
-            log(f"晚報和早報重覆的主題超過 {max_repeats} 則，拿掉：{story['headline']}")
+            log(f"和上一集重覆的主題超過 {max_repeats} 則，拿掉：{story['headline']}")
             if index == 0:
                 script["hook"] = ""
             continue
@@ -444,17 +459,21 @@ def write_daily(key: str, day: str, edition: str, cfg: dict, style: str):
     prompt = PROMPT.format(window=window, style=style, date=day, news=json.dumps(compact, ensure_ascii=False))
     schema = SCHEMA
     if edition == "pm":
-        morning = [{"編號": i, "標題": s["headline"], "旁白": s["narration"],
+        prompt += PM_TAIL
+        used = morning_foreign(day)
+        if used:
+            prompt += FOREIGN_PM.format(ids="、".join(map(str, sorted(used))))
+    label, previous = history.previous_edition(day, edition)
+    if previous:
+        listing = [{"編號": i, "標題": s["headline"], "旁白": s["narration"],
                     "來源媒體": sorted({src["outlet"] for src in s.get("sources", [])})}
-                   for i, s in enumerate(history.morning_stories(day), 1)]
-        if morning:
-            prompt += PM_RULES.format(max_repeats=cfg["max_repeats"], morning=json.dumps(morning, ensure_ascii=False))
-            used = morning_foreign(day)
-            if used:
-                prompt += FOREIGN_PM.format(ids="、".join(map(str, sorted(used))))
-            schema = pm_schema()
-        else:
-            log("找不到今天早報的稿子，晚報不做避重")
+                   for i, s in enumerate(previous, 1)]
+        prompt += PREV_RULES.format(prev=label, max_repeats=cfg["max_repeats"],
+                                    stories=json.dumps(listing, ensure_ascii=False))
+        schema = repeat_schema()
+        log(f"避開{label}講過的 {len(previous)} 則（重覆最多 {cfg['max_repeats']} 則，有後續發展的不算）")
+    else:
+        log(f"找不到上一集的稿子，{cfg['label']}不做避重")
     log(f"呼叫 claude -p（model={MODEL}），輸入 {len(news)} 則新聞")
     return (lambda note="": run_claude(prompt + note, schema)), news
 
@@ -474,7 +493,7 @@ def main() -> int:
     def build(note: str) -> dict:
         script = attach_sources(generate(note), news, min_stories, cfg["max_sources"])
         script["date"], script["edition"] = day, edition  # retitle 重組標題時要用
-        if edition == "pm":
+        if "max_repeats" in cfg:
             limit_repeats(script, cfg["max_repeats"])
         return script
 
@@ -500,7 +519,7 @@ def main() -> int:
         before = body_chars(script)
         log(f"重寫後仍有 {before} 字，拿掉最後一則：{drop_last_story(script)['headline']}")
     script["hashtags"] = clean_hashtags(script.get("hashtags"))
-    script = {"intro": intro_text(day, script.get("hook", ""), cfg["intro_tail"]), **script}
+    script = {"intro": intro_text(day, script.get("hook", ""), cfg["intro_tail"], cfg.get("greeting", True)), **script}
     script["video_title"] = video_title(day, script["video_title"], cfg["title_tag"])
     path = out_dir / "script.json"
     path.write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
