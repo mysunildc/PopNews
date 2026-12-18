@@ -56,6 +56,7 @@ pwsh -File pipeline/register_task.ps1               # 註冊／更新三個排�
 - 排程用 `pythonw.exe` 執行（不跳視窗）。一週回顧錯過週日、隔天補跑時會自動回到剛結束的那一週。
 - 過程與錯誤都在 `logs/popnews.log`（`[每日]` 開頭的是排程本身）。近期一集全程約 20～35 分鐘，配音最久。
 - 第一次使用或 token 失效時，先跑 `python pipeline/upload.py auth` 授權 YouTube（細節見 `docs/youtube.md`）。
+- 管理用授權 `python pipeline/upload.py auth-manage`（`secrets/token-manage.json`，可改已上傳影片）：網站發布時用來替說明欄補網站連結；失效只會略過補連結，不影響上傳。
 
 分步驟跑：
 

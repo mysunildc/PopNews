@@ -1,11 +1,13 @@
 """把 output/<日期>.mp4 上傳到 YouTube（YouTube Data API v3，videos.insert）。
 
   python pipeline/upload.py auth                 # 第一次：授權（印出網址，用頻道擁有者帳號登入同意）
+  python pipeline/upload.py auth-manage          # 管理用授權（改已上傳影片的說明欄；publish_site.py 補網站連結用）
   python pipeline/upload.py [日期] [--privacy private|unlisted|public]
 
 輸入：work/<日期>/script.json（標題、說明、標籤、來源）、output/<日期>.mp4、config/youtube.json
 輸出：work/<日期>/upload.json（影片 ID；已上傳過就不重複上傳）
-憑證：secrets/client_secret.json（OAuth 電腦版用戶端）、secrets/token.json（授權後產生）；兩者都在 .gitignore
+憑證：secrets/client_secret.json（OAuth 電腦版用戶端）、secrets/token.json（授權後產生）；都在 .gitignore
+      secrets/token-manage.json：管理用授權（youtube.force-ssl）。和上傳用的分開，它失效不影響每天上傳
 """
 from __future__ import annotations
 
@@ -22,31 +24,34 @@ SECRETS = ROOT / "secrets"
 CLIENT_FILE = SECRETS / "client_secret.json"
 TOKEN_FILE = SECRETS / "token.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+MANAGE_TOKEN_FILE = SECRETS / "token-manage.json"
+MANAGE_SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 AUTH_PORT = 8765
 RETRY_STATUS = {500, 502, 503, 504}
 
 
-def credentials(interactive: bool = False):
+def credentials(interactive: bool = False, token_file: Path = TOKEN_FILE, scopes: list[str] = SCOPES):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     # auth 指令一律重新授權：舊 token 被撤銷時 refresh 會丟 invalid_grant，不能靠它修
-    creds = None if interactive or not TOKEN_FILE.exists() else \
-        Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
+    creds = None if interactive or not token_file.exists() else \
+        Credentials.from_authorized_user_file(str(token_file), scopes)
     if creds and creds.valid:
         return creds
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
     elif interactive:
         from google_auth_oauthlib.flow import InstalledAppFlow
-        flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
+        flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), scopes)
         creds = flow.run_local_server(
             port=AUTH_PORT, open_browser=False,
             authorization_prompt_message="請用頻道擁有者的 Google 帳號開啟並同意：{url}",
             success_message="授權完成，可以關閉這個分頁。")
     else:
-        raise RuntimeError("還沒授權或授權已失效，請先執行：python pipeline/upload.py auth")
-    TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        cmd = "auth" if token_file == TOKEN_FILE else "auth-manage"
+        raise RuntimeError(f"還沒授權或授權已失效，請先執行：python pipeline/upload.py {cmd}")
+    token_file.write_text(creds.to_json(), encoding="utf-8")
     return creds
 
 
@@ -197,6 +202,10 @@ def main() -> int:
     if args[:1] == ["auth"]:
         credentials(interactive=True)
         log("YouTube 授權完成，token 存在 secrets/token.json")
+        return 0
+    if args[:1] == ["auth-manage"]:
+        credentials(interactive=True, token_file=MANAGE_TOKEN_FILE, scopes=MANAGE_SCOPES)
+        log("YouTube 管理用授權完成，token 存在 secrets/token-manage.json")
         return 0
     privacy = None
     if "--privacy" in args:

@@ -186,7 +186,7 @@ flowchart TB
 | P10 | 英文縮寫配音 | 新方塊。旁白有逐字母唸的縮寫時：Kokoro 用三種英文句子唸、Seed-VC 轉成使用者音色（每個縮寫 6 個候選，約 6 分鐘，一次最多轉 4 個），存在 `voice/acronyms/` 之後重用。P5 合成前後的中文，挑音高最穩、不超出中文音域的候選，限制音量；結尾被剪斷就補淡出、停 0.06 秒並把下一個字的開頭放輕；回聽字母全對才採用，否則退回原本整句合成 | `pipeline/acronym_voice.py`（新）、`pipeline/tts.py` | 已上線 |
 | P8 | 節目設定 | 新方塊。三個節目各自的抓新聞時段、則數、長度目標與上限、標題與開場白 | `config/editions.json`（新） | 已上線 |
 | P9 | 已播紀錄 | 讀上一集的稿子（晚報讀當天早報、早報讀前一晚晚報，給避重用）、讀本週各集的稿子與每天的新聞清單（給週回顧選材、找後續） | `pipeline/history.py` | 已上線 |
-| P11 | 網站發布 | 新方塊。上傳完把這集的稿子、來源、YouTube 網址寫成 bugaudi.cc 專案裡的一個 JSON，commit＋push；失敗只記 log，不影響上傳，下一集會補送。第一次會把已上傳的各集補齊。YouTube 說明欄也會附上這一集的網站連結 | `pipeline/publish_site.py`、`config/site.json`；bugaudi.cc 的 `src/data/popnews/`、`src/pages/popnews/`、`src/lib/popnews.ts` | 已上線 |
+| P11 | 網站發布 | 新方塊。上傳完把這集的稿子、來源、YouTube 網址寫成 bugaudi.cc 專案裡的一個 JSON，commit＋push；失敗只記 log，不影響上傳，下一集會補送。第一次會把已上傳的各集補齊。YouTube 說明欄也會附上這一集的網站連結；說明欄還沒有連結的舊影片（或後來才改公開的）由這裡用管理用授權補上 | `pipeline/publish_site.py`、`config/site.json`；bugaudi.cc 的 `src/data/popnews/`、`src/pages/popnews/`、`src/lib/popnews.ts` | 已上線 |
 | V1 | 產生影片資料 | 算每段長度、選配樂、複製音檔與照片 | `video/scripts/build-props.mjs` | 已上線 |
 | V2 | 影片範本 | 開場、新聞、來源卡、片尾各場景，字幕與排版 | `video/src/` | 已上線 |
 | D1 | 每集工作檔 | 每集的新聞清單、稿子、音檔、上傳紀錄。本次晚報與週回顧各用自己的資料夾（`work/<日期>-pm/`、`work/<日期>-week/`），早報維持 `work/<日期>/` | `work/` | 已上線 |

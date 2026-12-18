@@ -6,6 +6,10 @@
 每次都會把「已公開上傳、網站上還沒有或內容不同」的各集全部補上，所以某次失敗（網路、git 衝突）下一集會自動補送。
 網址：<base_url><代號>/，例 https://bugaudi.cc/popnews/tw/2026-12-18-pm/。網站那邊的頁面在 bugaudi.cc 的 src/pages/popnews/。
 設定：config/site.json。
+
+發布後也會檢查各集 YouTube 說明欄有沒有這一集的網站連結，沒有就補上（舊影片、先私人上傳後來才公開的影片）。
+要有管理用授權（python pipeline/upload.py auth-manage）；沒有就略過這一步，不影響網站發布。
+檢查過的集數記在 work/<代號>/site.json 的 descriptionLinked，之後不再查。
 """
 from __future__ import annotations
 
@@ -114,6 +118,70 @@ def push_if_ahead() -> bool:
     return True
 
 
+LINK_LABEL = "文字稿與新聞來源整理："
+
+
+def with_link(desc: str, url: str) -> str:
+    """把網站連結插在「新聞來源：」前面（和 upload.build_description 新上傳的位置一樣）；找不到就放在第一段後面。"""
+    line = f"{LINK_LABEL}{url}\n\n"
+    i = desc.find("新聞來源：")
+    if i < 0:
+        i = desc.find("\n\n") + 2 if "\n\n" in desc else len(desc)
+        if i == len(desc):
+            line = "\n\n" + line.rstrip()
+    return desc[:i] + line + desc[i:]
+
+
+def site_state(key: str) -> dict:
+    file = work_dir(key) / "site.json"
+    return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+
+
+def save_state(key: str, **fields) -> None:
+    state = {**site_state(key), "url": page_url(key), **fields}
+    (work_dir(key) / "site.json").write_text(json.dumps(state, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def link_descriptions(keys: list[str]) -> None:
+    """已發布到網站、說明欄還沒確認有連結的集數：沒有連結就用 videos.update 補上。"""
+    todo = {json.loads((work_dir(k) / "upload.json").read_text(encoding="utf-8"))["videoId"]: k
+            for k in keys if not site_state(k).get("descriptionLinked")}
+    if not todo:
+        return
+    from upload import MANAGE_SCOPES, MANAGE_TOKEN_FILE, clean, credentials
+    if not MANAGE_TOKEN_FILE.exists():
+        log(f"網站：{len(todo)} 集的說明欄還沒確認有網站連結，但沒有管理用授權（python pipeline/upload.py auth-manage），略過")
+        return
+    from googleapiclient.discovery import build
+    yt = build("youtube", "v3", credentials=credentials(token_file=MANAGE_TOKEN_FILE, scopes=MANAGE_SCOPES))
+    ids = list(todo)
+    added = 0
+    for start in range(0, len(ids), 50):  # videos.list 一次最多 50 支，1 單位
+        for item in yt.videos().list(part="snippet", id=",".join(ids[start:start + 50])).execute().get("items", []):
+            key, sn = todo[item["id"]], item["snippet"]
+            url = page_url(key)
+            if url in sn.get("description", ""):
+                save_state(key, descriptionLinked=True)
+                continue
+            desc = with_link(sn.get("description", ""), url)
+            if len(desc) > 5000:
+                log(f"網站：{key} 說明欄加上連結會超過 5000 字，略過")
+                continue
+            # videos.update 的 snippet 會整個覆蓋：沒帶的欄位（標籤、語言）會被清掉，所以原樣帶回
+            body = {"id": item["id"], "snippet": {k: sn[k] for k in
+                    ("title", "categoryId", "tags", "defaultLanguage", "defaultAudioLanguage") if k in sn}}
+            body["snippet"]["description"] = clean(desc, 5000)
+            try:
+                yt.videos().update(part="snippet", body=body).execute()  # 50 單位
+            except Exception as exc:
+                log(f"網站：{key} 說明欄補連結失敗：{exc}")
+                continue
+            save_state(key, descriptionLinked=True)
+            added += 1
+    if added:
+        log(f"網站：{added} 集的 YouTube 說明欄補上了網站連結")
+
+
 def main() -> int:
     args = sys.argv[1:]
     dry = "--dry-run" in args
@@ -132,9 +200,13 @@ def main() -> int:
         log(f"網站：發布 {len(changed)} 集並推送，Vercel 會自動部署")
     else:
         log("網站：沒有新的集數要發布" + ("（補推了上次沒推成的 commit）" if pushed else ""))
-    if key and not dry and (work_dir(key) / "upload.json").exists():
-        (work_dir(key) / "site.json").write_text(json.dumps({"url": page_url(key)}, ensure_ascii=False) + "\n",
-                                                 encoding="utf-8")
+    published = [k for k in all_keys() if (DATA / f"{k}.json").exists()]
+    try:
+        link_descriptions(published)
+    except Exception as exc:  # 網站已經發布了，補說明欄失敗下次再試
+        log(f"網站：檢查說明欄連結失敗（下次再試）：{exc}")
+    if key and (work_dir(key) / "upload.json").exists():
+        save_state(key)  # 每日流程用這個檔判斷「網站」步驟做過了
     return 0
 
 

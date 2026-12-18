@@ -1,3 +1,10 @@
 allowBuilds:
   # Remotion 範本預設不執行 esbuild 的 postinstall（平台二進位檔由 optionalDependencies 提供）
   esbuild: false
+
+# Dependabot 安全性警告（2026-12-19）：只把有漏洞的間接相依版本範圍換成修補版，其他不動
+overrides:
+  "cross-spawn@>=7.0.0 <7.1.1": "^7.1.2"
+  "ws@>=8.0.0 <8.23.0": "^8.23.4"
+  "minimatch@>=11.0.6 <=11.0.9": "^11.0.18"
+  "semver@>=7.0.0 <7.8.6": "^7.8.6"
