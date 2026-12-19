@@ -4,8 +4,9 @@
 
 節目（config/editions.json）：am 早報（預設）、pm 晚報（只看當天 07:00 之後的新聞、避開早報主題）、
 week 一週回顧（不抓新聞，從本週各集挑 7 則）。晚報與回顧的工作檔在 work/<日期>-pm/、work/<日期>-week/。
---no-upload：做到 render 為止，不上傳、不發布網站（測試用）。
-上傳後把這集發布到 bugaudi.cc/popnews/tw/（pipeline/publish_site.py）；發布失敗不算整集失敗。
+--no-upload：做到 render 為止，不上傳、不傳字幕、不發布網站（測試用）。
+上傳後替影片加上 CC 字幕（pipeline/captions.py，順便補幾集還沒有字幕的舊影片）；失敗不算整集失敗。
+再把這集發布到 bugaudi.cc/popnews/tw/（pipeline/publish_site.py）；發布失敗不算整集失敗。
 
 已有產出的步驟會略過，失敗後重跑會從中斷的步驟接續；要重做某一步就刪掉該步的產出檔。
 Windows 工作排程器用 pythonw.exe 執行（不開視窗），過程看 logs/popnews.log。
@@ -81,6 +82,20 @@ def drop_last_story(day: str) -> str:
     return dropped["headline"]
 
 
+def captions(day: str) -> None:
+    """CC 字幕：失敗只記 log（影片已經上傳了）；之後每一集都會順便補還沒有字幕的。"""
+    try:
+        run("字幕", [PY, PIPE / "captions.py", day], timeout=600)
+    except Exception as exc:
+        log(f"[{TAG}] 字幕上傳失敗（下一集會補傳）：{exc}")
+
+
+def upload(day: str, privacy: list[str]) -> None:
+    run("上傳", [PY, PIPE / "upload.py", day, *privacy])
+    # 重新上傳（刪掉 upload.json 重跑）會得到新的影片，舊影片的字幕紀錄不能留著，否則「字幕」步驟會被略過
+    (work_dir(day) / "captions.json").unlink(missing_ok=True)
+
+
 def publish_site(day: str) -> None:
     """網站發布（P11）：失敗只記 log，不讓整集算失敗（影片已經上傳了）；下一集會把沒發布到的一起補上。"""
     try:
@@ -145,13 +160,14 @@ def main() -> int:
         ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
         ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day], timeout=7200)),
         ("render", video, lambda: render(day, video, cfg["max_video_sec"], TAG)),
-        ("上傳", wd / "upload.json", lambda: run("上傳", [PY, PIPE / "upload.py", day, *privacy])),
+        ("上傳", wd / "upload.json", lambda: upload(day, privacy)),
+        ("字幕", wd / "captions.json", lambda: captions(day)),
         ("網站", wd / "site.json", lambda: publish_site(day)),
     ]
     if edition == "week":  # 一週回顧不抓新聞，直接用本週各集的稿子與新聞清單
         steps = steps[1:]
     if no_upload:
-        steps = steps[:-2]
+        steps = steps[:-3]
     log(f"[{TAG}] {day} 開始")
     t0 = time.time()
     for name, output, step in steps:

@@ -9,7 +9,7 @@
 - **改寫旁白**：依 `config/style.md` 的風格用自己的話改寫，約一分鐘、硬上限 1 分 30 秒；開場先講一句當天最吸引人的新聞（hook），再接「HI! Pop News 來囉，今天是…」。
 - **本人聲音配音**：GPT-SoVITS 微調模型；中文用台灣讀音表修正讀音，逐字母唸的英文縮寫改用美式唸法再轉成本人音色；每句聽回檢查，唸錯就重唸。
 - **直式影片**：程式產生的圖卡與統計長條圖、每則一張來源報導照片（只取中央一部分並標出處）、阿拉伯數字字幕、真實樂器錄音的背景音樂，片尾列出新聞來源。
-- **上傳**：說明欄附新聞來源與 hashtag，標示 AI 合成內容；已上傳的不會重複上傳。
+- **上傳**：說明欄附新聞來源與 hashtag，標示 AI 合成內容；已上傳的不會重複上傳。每支影片附 CC 字幕（照稿子與每段時間產生，不靠語音辨識），外國觀眾可用 YouTube 自動翻譯。
 
 ## 重點
 
@@ -32,7 +32,9 @@ pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每�
 ├─[3]─ pipeline/fetch_images.py 每則新聞從來源文章頁取一張照片，只留中央一部分（最多原圖面積 2/3）→ images.json
 ├─[4]─ pipeline/tts.py           GPT-SoVITS（v2ProPlus）用使用者聲音合成每段旁白 → work/<日期>/audio/
 ├─[5]─ video/                    Remotion 直式範本 render → output/<日期>.mp4
-└─[6]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
+├─[6]─ pipeline/upload.py        YouTube Data API 上傳到「台灣新聞一分鐘」頻道，說明欄附新聞來源，標示 AI 合成內容
+├─[7]─ pipeline/captions.py      產生 CC 字幕檔並上傳成影片的字幕軌，順便補 2 支還沒有字幕的舊影片（失敗不影響這一集）
+└─[8]─ pipeline/publish_site.py  把這集發布到 bugaudi.cc/popnews/tw/
 ```
 
 三個節目共用同一條流程（設定在 `config/editions.json`，方塊圖見 `ARCHITECTURE.md`）：
@@ -56,7 +58,7 @@ pwsh -File pipeline/register_task.ps1               # 註冊／更新三個排�
 - 排程用 `pythonw.exe` 執行（不跳視窗）。一週回顧錯過週日、隔天補跑時會自動回到剛結束的那一週。
 - 過程與錯誤都在 `logs/popnews.log`（`[每日]` 開頭的是排程本身）。近期一集全程約 20～35 分鐘，配音最久。
 - 第一次使用或 token 失效時，先跑 `python pipeline/upload.py auth` 授權 YouTube（細節見 `docs/youtube.md`）。
-- 管理用授權 `python pipeline/upload.py auth-manage`（`secrets/token-manage.json`，可改已上傳影片）：網站發布時用來替說明欄補網站連結；失效只會略過補連結，不影響上傳。
+- 管理用授權 `python pipeline/upload.py auth-manage`（`secrets/token-manage.json`，可改已上傳影片）：網站發布時用來替說明欄補網站連結，也用來上傳 CC 字幕；失效只會略過這兩件事，不影響上傳。
 
 分步驟跑：
 
@@ -82,6 +84,7 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 待處理：使用者回報的讀音問題中，跌、「倒是」的倒已用讀音表修正；期、籍、艙與ㄡ韻母重新合成的試聽版本使用者聽過都說很好，屬於偶發唸不準，先觀察；「垃圾車」整個被切成一個詞時讀音表對不到，也還沒處理。
 
 - 2026-12-19 新增新聞網站 https://bugaudi.cc/popnews/tw/ ：每集上傳後自動發布一頁（文字稿、來源、內嵌影片），YouTube 說明欄附連結（`pipeline/publish_site.py`，設定在 `config/site.json`）。
+- 2026-12-20 每支影片加上 CC 字幕（`pipeline/captions.py`）；舊影片分批補，還沒補完的每集會順便補 2 支。
 - 2026-12-19 依 Studio 數據調整（續看比率決定觀看數）：開場只唸一句重點、標題重點在前、早報和晚報與上一集重覆最多 1 則；之後每週看續看比率的變化。
 
 每次工作的過程、使用者的決定與試聽結果記在 [`工作紀錄/`](工作紀錄/)（一天一個檔）。
