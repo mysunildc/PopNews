@@ -26,6 +26,8 @@ MAX_SOURCES = 4  # 每則最多列幾個來源（片尾來源卡才看得完）
 # 使用者指定（2026-12-06）：盡量一分鐘，硬上限 1 分 30 秒。語速實測每秒 3.5～4.1 字，開場約 6 秒、
 # 片尾來源卡約 10 秒，所以所有 narration＋outro 超過這個字數就可能超過 90 秒。
 # 這裡只是第一道；實際長度由 run_daily.py 在 render 前再量一次
+# 使用者 2026-12-20：則數偏少、細節太多 → 早報、晚報從 4 則改成 6 則，每則 28～36 個字（原本約 55 個字），總長不變。
+# 依據：Studio 數據觀眾平均只看 11～24 秒，一則 12 秒時只聽得到一兩則
 MAX_BODY_CHARS = 270
 MAX_REWRITES = 2
 # 使用者指定（2026-12-12）：頻道叫「台灣新聞一分鐘」，要精選和台灣相關的新聞。和台灣無關的外國新聞
@@ -44,7 +46,7 @@ SCHEMA = {
                         "第一個重點就是 hook 講的那則，寫成最讓人想點進來的說法；不含 hashtag、不要寫 PopNews、頻道名與日期"
                         "（程式會自動在後面加上「｜台灣新聞一分鐘 月/日 早報」）"},
         "stories": {
-            "type": "array", "minItems": 3, "maxItems": 5,
+            "type": "array", "minItems": 5, "maxItems": 6,
             "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["headline", "category", "taiwan", "world_impact", "narration", "key_points", "source_urls"],
@@ -57,8 +59,8 @@ SCHEMA = {
                     "world_impact": {"type": "boolean", "description": "taiwan 填 false 的才看：重大到會影響整個國際情勢的填 true"
                                      "（例：大國之間開戰或停戰、美國升息這種影響全球市場的消息）；其他一律 false。taiwan 填 true 的這裡填 false"},
                     "narration": {"type": "string", "description": "這則的旁白"},
-                    "key_points": {"type": "array", "maxItems": 3, "items": {"type": "string"},
-                                   "description": "畫面重點字卡，每條 16 字內"},
+                    "key_points": {"type": "array", "maxItems": 2, "items": {"type": "string"},
+                                   "description": "畫面重點字卡，最多 2 條，每條 16 字內"},
                     "source_urls": {"type": "array", "minItems": 1, "items": {"type": "string"},
                                     "description": "這則參考的新聞網址，必須逐字取自輸入清單"},
                     "chart": {
@@ -87,9 +89,9 @@ SCHEMA = {
 PROMPT = """你是「PopNews」每日台灣新聞短影音的編輯。下面是{window}台灣媒體的 RSS 新聞（JSON，含媒體、標題、網址、摘要）。
 
 任務：
-1. 頻道名稱是「台灣新聞一分鐘」，要精選和台灣相關的新聞。挑出今天最值得一般台灣民眾知道的 4 則新聞（3～5 則皆可），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。**和台灣無關的外國新聞原則上不選，只有重大到會影響整個國際情勢的（例：大國之間開戰或停戰、美國升息這種影響全球市場的消息）才能選，而且每天最多一則（早報、晚報合計）**；一般的外國新聞（例：以色列換總理）不選。和台灣有關的事、和台灣相關的人物或公司在國外的發言或行為（例：黃仁勳在美國國會作證）都算台灣的新聞。每則的 taiwan 欄要照實填。
+1. 頻道名稱是「台灣新聞一分鐘」，要精選和台灣相關的新聞。挑出今天最值得一般台灣民眾知道的 6 則新聞（真的湊不滿就 5 則），盡量涵蓋不同類別。同一事件被越多家媒體報導代表越受關注，優先挑；多家報導時合併成一則，source_urls 盡量列不同媒體的報導（每家挑一篇最完整的）。**和台灣無關的外國新聞原則上不選，只有重大到會影響整個國際情勢的（例：大國之間開戰或停戰、美國升息這種影響全球市場的消息）才能選，而且每天最多一則（早報、晚報合計）**；一般的外國新聞（例：以色列換總理）不選。和台灣有關的事、和台灣相關的人物或公司在國外的發言或行為（例：黃仁勳在美國國會作證）都算台灣的新聞。每則的 taiwan 欄要照實填。
 2. 依照下方「旁白風格」用你自己的話改寫。**只能使用輸入摘要裡寫到的事實**，不可補充摘要以外的細節、數字、人名或推測；不逐句改寫單一篇報導，要用自己的句子重新敘述重點。
-3. 影片順序是：hook → 各則新聞 → outro。hook 之後直接進第一則，沒有招呼語、也不唸日期（日期只顯示在畫面上）。hook 是觀眾滑到影片時聽到的第一句話，決定他要不要滑走：從今天最吸引人的那則新聞挑一個最讓人想聽下去的事實，用一句 12～20 個字的話丟出來（例：「川普離場，竟然把金鏟子帶走了！」），不要打招呼、不要報日期、不要用「今天要講」這類開場。hook 講的那則新聞要排在第一則，第一則 narration 接著把事情講清楚，不要重複 hook 的句子。hook 同樣只能用摘要裡的事實，不可誇大或製造懸疑騙點擊；如果第一則是有人傷亡等嚴肅新聞，hook 就平實地講重點。全部旁白（hook＋所有 narration＋outro）合計 210～260 個字，大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。
+3. 影片順序是：hook → 各則新聞 → outro。hook 之後直接進第一則，沒有招呼語、也不唸日期（日期只顯示在畫面上）。hook 是觀眾滑到影片時聽到的第一句話，決定他要不要滑走：從今天最吸引人的那則新聞挑一個最讓人想聽下去的事實，用一句 12～20 個字的話丟出來（例：「川普離場，竟然把金鏟子帶走了！」），不要打招呼、不要報日期、不要用「今天要講」這類開場。hook 講的那則新聞要排在第一則，第一則 narration 接著把事情講清楚，不要重複 hook 的句子。hook 同樣只能用摘要裡的事實，不可誇大或製造懸疑騙點擊；如果第一則是有人傷亡等嚴肅新聞，hook 就平實地講重點。**每則 narration 只要 28～36 個字、一到兩句**（第一則可以到 42 個字）：只講最關鍵的事（誰、發生什麼事、結果或影響），背景、經過、次要的數字和人名都不要；觀眾想知道細節會去看說明欄的來源。全部旁白（hook＋所有 narration＋outro）合計 210～260 個字，大約一分鐘；**絕對不可超過 270 個字**（影片有 1 分 30 秒的硬上限），寧可少講一個細節。outro 一句就好。
 4. 旁白是要給語音合成唸的：數字一律寫成國字唸法（例：「百分之一點二」「兩萬三千八百點」「十一月二十九號」），英文縮寫保留原文（配音會照美式唸法逐字母唸，例：ADR 唸成 A-D-R），不要用括號、表情符號、網址。
 5. 使用繁體中文與台灣用語。
 6. source_urls 必須逐字複製輸入清單中的網址，不可自己編造。
@@ -424,6 +426,9 @@ def week_schema(count: int) -> dict:
     schema = copy.deepcopy(SCHEMA)
     stories = schema["properties"]["stories"]
     stories["minItems"] = stories["maxItems"] = count
+    # 一週回顧每則比較長，字卡照舊最多 3 條（早報、晚報每則只有一兩句，SCHEMA 裡是 2 條）
+    stories["items"]["properties"]["key_points"] = {"type": "array", "maxItems": 3, "items": {"type": "string"},
+                                                    "description": "畫面重點字卡，每條 16 字內"}
     stories["items"]["properties"]["updated"] = {"type": "boolean", "description": "有用到後續報導更新內容才填 true"}
     stories["items"]["required"].append("updated")
     return schema
@@ -512,8 +517,15 @@ def main() -> int:
         if body_chars(script) <= max_chars:
             break
         log(f"旁白 {body_chars(script)} 字，超過上限 {max_chars}，請模型重寫短一點")
+        # 模型不擅長數字數：把上一版每則的字數和這次每則的上限直接告訴它，比只給總數有效
+        # 除數用模型這次會寫的則數（上一版可能有幾則被剔除，剩下的比較少）；hook 被清空時也預留它的字數
+        lens = [len(s["narration"]) for s in script["stories"]]
+        target = cfg.get("stories", SCHEMA["properties"]["stories"]["maxItems"])
+        each = (cfg["rewrite_chars"] - max(len(script.get("hook", "")), 20) - len(script["outro"])) // max(target, len(lens))
         note = (f"\n\n注意：你上一版的 hook＋narration＋outro 合計 {body_chars(script)} 個字，超過上限。"
-                f"這次 hook＋narration＋outro 請寫到 {cfg['rewrite_chars']} 個字以內，每則只留最重要的兩三句。")
+                f"上一版各則 narration 的字數依序是 {'、'.join(map(str, lens))}。"
+                f"這次 hook＋narration＋outro 請寫到 {cfg['rewrite_chars']} 個字以內：一樣寫滿 {target} 則，"
+                f"每則 narration 最多 {each} 個字，只留最重要的一兩句。")
         script = produce(note)
     while body_chars(script) > max_chars and len(script["stories"]) > min_stories:
         before = body_chars(script)

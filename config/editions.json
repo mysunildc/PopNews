@@ -10,8 +10,8 @@
   "max_body_chars": 270,
   "rewrite_chars": 250,
   "max_video_sec": 90,
-  "min_stories": 3,
-  "max_sources": 4,
+  "min_stories": 4,
+  "max_sources": 2,
   "bgm_offset": 0
  },
  "pm": {
@@ -26,8 +26,8 @@
   "max_body_chars": 270,
   "rewrite_chars": 250,
   "max_video_sec": 90,
-  "min_stories": 3,
-  "max_sources": 4,
+  "min_stories": 4,
+  "max_sources": 2,
   "bgm_offset": 5
  },
  "week": {
