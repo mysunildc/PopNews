@@ -179,7 +179,8 @@ if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
 
 const props = {
   date,
-  ...(edition.suffix ? { edition: edition.label } : {}),
+  // 節目名一律顯示（使用者 2026-12-20：早報也要看得出是早報）
+  edition: edition.label,
   countText: edition.count_text.replace("{n}", String(stories.length)),
   title: script.video_title ?? `PopNews ${date}`,
   segments,

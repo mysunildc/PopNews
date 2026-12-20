@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH, formatDate } from "../lib/theme";
 
-// 節目名（晚報、一週回顧）；早報是空字串。由 PopNewsVideo 提供，品牌列顯示在 PopNews 旁邊
+// 節目名（早報、晚報、一週回顧）。由 PopNewsVideo 提供，品牌列顯示在 PopNews 旁邊
 export const EditionContext = createContext("");
 
 // 品牌圖示：漸層圓角方塊＋白色對話泡泡（純 SVG）
