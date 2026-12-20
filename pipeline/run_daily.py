@@ -141,7 +141,7 @@ def main() -> int:
     if edition:
         plain = split_key(day)[0]
         if edition == "week" and not args:
-            # 週日 20:00 錯過、隔天才補跑時，仍然做剛結束的那一週：沒指定日期就退回最近的週日
+            # 週日 21:00 錯過、隔天才補跑時，仍然做剛結束的那一週：沒指定日期就退回最近的週日
             today = date.fromisoformat(plain)
             plain = (today - timedelta(days=(today.weekday() + 1) % 7)).isoformat()
         day = make_key(plain, edition)

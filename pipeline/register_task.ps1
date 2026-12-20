@@ -1,10 +1,10 @@
 ﻿# 註冊 Windows 工作排程器的三個排程（以目前使用者、登入時執行），都跑 pipeline/run_daily.py：
 #   PopNews 每日影片   每天 07:00      早報
 #   PopNews 晚報       每天 19:00      --edition pm
-#   PopNews 一週回顧   每週日 20:00    --edition week
-# 用法：pwsh -File pipeline/register_task.ps1 [-At 07:00] [-PmAt 19:00] [-WeekAt 20:00]
+#   PopNews 一週回顧   每週日 21:00    --edition week（使用者 2026-12-20：和 19:00 的晚報隔 2 小時）
+# 用法：pwsh -File pipeline/register_task.ps1 [-At 07:00] [-PmAt 19:00] [-WeekAt 21:00]
 # 錯過時間（關機、睡眠）會在下次開機登入後補跑；同一集已上傳過不會重傳。
-param([string]$At = "07:00", [string]$PmAt = "19:00", [string]$WeekAt = "20:00")
+param([string]$At = "07:00", [string]$PmAt = "19:00", [string]$WeekAt = "21:00")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $pythonw = Join-Path (Split-Path -Parent (Get-Command python).Source) "pythonw.exe"
