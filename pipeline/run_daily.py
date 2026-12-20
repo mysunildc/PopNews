@@ -105,7 +105,7 @@ def drop_last_story(day: str) -> str:
 def captions(day: str) -> None:
     """CC 字幕：失敗只記 log（影片已經上傳了）；之後每一集都會順便補還沒有字幕的。"""
     try:
-        run("字幕", [PY, PIPE / "captions.py", day], timeout=600)
+        run("字幕", [PY, PIPE / "captions.py", day], timeout=1800)  # 翻譯字幕要呼叫 Claude，一次最多三條
     except Exception as exc:
         log(f"[{TAG}] 字幕上傳失敗（下一集會補傳）：{exc}")
 
