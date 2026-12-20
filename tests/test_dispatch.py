@@ -48,8 +48,10 @@ def test_plan_keeps_two_jobs_apart():
             {"publish_at": at("2026-12-21T09:00"), "budget": 100, "id": "week"}]
     busy = [(at("2026-12-21T06:55"), at("2026-12-21T07:40"))]
     out = {j["id"]: j for j in dispatch.plan(jobs, busy)}
-    windows = sorted([(j["start"], j["end"]) for j in out.values()] + busy)
-    assert all(a[1] <= b[0] for a, b in zip(windows, windows[1:]))
+    windows = sorted((j["start"], j["end"]) for j in out.values())
+    assert all(a[1] <= b[0] for a, b in zip(windows, windows[1:]))  # 兩集不重疊
+    # 台灣版的時段不會在任何一集進行中（或開工前 10 分鐘內）才開始
+    assert not any(j["start"] - dispatch.SLOT_GUARD <= b[0] < j["end"] for j in out.values() for b in busy)
     assert all(j["end"] <= j["publish_at"] - dispatch.MARGIN for j in out.values())
 
 
@@ -129,3 +131,31 @@ def test_makeup_ignores_planned_job_that_was_given_up(monkeypatch, tmp_path):
     assert job is None and "2026-12-21-pm" in why            # 補做 50 分鐘會撞到 19:00 開工的早報
     job, why = dispatch.pick(now, regions, {"us/2026-12-22": {"attempts": 2}})
     assert job["key"] == "2026-12-21-pm"                      # 早報已放棄，不必讓路
+
+
+def test_plan_may_start_inside_a_busy_window_that_began_earlier():
+    """台灣 19:00 晚報（忙碌時段 18:55 起）、美國早報 20:00 公開、做 30 分鐘：排 19:20 開工（等台灣版做完），不往前挪。"""
+    pub = at("2026-12-21T20:00")
+    busy = [(at("2026-12-21T18:55"), at("2026-12-21T19:40"))]
+    (job,) = dispatch.plan([{"publish_at": pub, "budget": 30}], busy)
+    assert job["start"] == at("2026-12-21T19:20") and job["end"] == at("2026-12-21T19:50")
+    # 忙碌時段在開工前 10 分鐘內才開始：還是往前挪到它之前
+    (job,) = dispatch.plan([{"publish_at": pub, "budget": 30}], [(at("2026-12-21T19:15"), at("2026-12-21T19:45"))])
+    assert job["end"] == at("2026-12-21T19:15")
+    # 夏令時間：美國晚報 07:00（台灣）公開，和台灣早報同一刻；06:20～06:50 做完，不受影響
+    (job,) = dispatch.plan([{"publish_at": at("2026-07-06T07:00"), "budget": 30}], [(at("2026-07-06T06:55"), at("2026-07-06T07:40"))])
+    assert job["start"] == at("2026-07-06T06:20")
+
+
+def test_next_start_and_waiting_for_tw(monkeypatch, tmp_path):
+    monkeypatch.setattr(dispatch, "suffixes", lambda name: {"am": "", "pm": "-pm", "week": "-week"})
+    monkeypatch.setattr(dispatch, "ROOT", tmp_path)
+    regions = {**REGIONS, "us": {**REGIONS["us"], "budget_min": {"am": 30, "pm": 30, "week": 100}, "start": {"week": "2026-12-27"}}}
+    assert dispatch.next_start(at("2026-12-22T07:12"), regions, {}) == at("2026-12-22T07:20")  # 美國晚報 08:00 公開
+    assert dispatch.next_start(at("2026-12-22T07:12"), regions, {"us/2026-12-21-pm": {"attempts": 2}}) == at("2026-12-22T19:20")
+    monkeypatch.setattr(dispatch, "running", lambda name: "2026-12-22" if name == "tw" else "")
+    job, why = dispatch.pick(at("2026-12-22T07:21"), regions, {})
+    assert job is None and why.startswith(dispatch.WAITING) and "tw" in why
+    monkeypatch.setattr(dispatch, "running", lambda name: "")
+    job, why = dispatch.pick(at("2026-12-22T07:24"), regions, {})
+    assert job["key"] == "2026-12-21-pm" and "start" in job

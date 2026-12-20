@@ -21,8 +21,8 @@
   }
  },
  "budget_min": {
-  "am": 50,
-  "pm": 50,
+  "am": 30,
+  "pm": 30,
   "week": 100
  },
  "makeup_hours": {

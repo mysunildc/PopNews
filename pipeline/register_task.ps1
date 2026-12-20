@@ -30,7 +30,7 @@ foreach ($t in $tasks) {
 }
 # 分派：做一集時會一直跑到做完，所以時間上限放寬；還在跑的時候不重複啟動。不喚醒電腦（每 10 分鐘喚醒一次沒有意義）
 $dispatchSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-    -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew
+    -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 7) -MultipleInstances IgnoreNew
 $dispatch = @{ Name = "PopNews 分派"; Note = "PopNews 其他地區（美國版）的排程分派：到開工時間就做那一集，並設定整點公開" }
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 10)
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument "pipeline\dispatch.py" -WorkingDirectory $root
