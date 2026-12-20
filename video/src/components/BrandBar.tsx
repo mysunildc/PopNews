@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { useLang } from "../lib/i18n";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH, formatDate } from "../lib/theme";
 
 // 節目名（早報、晚報、一週回顧）。由 PopNewsVideo 提供，品牌列顯示在 PopNews 旁邊
@@ -26,7 +27,8 @@ export const BrandMark: React.FC<{ size: number }> = ({ size }) => (
 
 // 頂部品牌列：左邊 PopNews，右邊日期（右緣停在安全區內）
 export const BrandBar: React.FC<{ date: string }> = ({ date }) => {
-  const d = formatDate(date);
+  const lang = useLang();
+  const d = formatDate(date, lang);
   const edition = useContext(EditionContext);
   return (
     <div
@@ -57,12 +59,12 @@ export const BrandBar: React.FC<{ date: string }> = ({ date }) => {
         {edition ? (
           <div
             style={{
-              fontSize: 30,
-              fontWeight: 800,
+              fontSize: 38,
+              fontWeight: 900,
               color: COLORS.bgTop,
               backgroundImage: `linear-gradient(90deg, ${COLORS.brand}, ${COLORS.brand2})`,
               borderRadius: 999,
-              padding: "4px 18px 6px",
+              padding: "4px 22px 7px",
               whiteSpace: "nowrap",
             }}
           >
@@ -78,7 +80,7 @@ export const BrandBar: React.FC<{ date: string }> = ({ date }) => {
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {d.dotted} {d.weekday.replace("星期", "週")}
+        {lang === "en" ? `${d.short}, ${d.dotted}` : `${d.dotted} ${d.short}`}
       </div>
     </div>
   );

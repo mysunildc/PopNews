@@ -4,11 +4,13 @@ import { BrandBar, BrandMark } from "../components/BrandBar";
 import { Disclaimer } from "../components/Disclaimer";
 import { Enter } from "../components/Enter";
 import { SubscribeHint } from "../components/SubscribeHint";
+import { useStrings } from "../lib/i18n";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH } from "../lib/theme";
 
 // 結尾：感謝收看＋明天見＋AI 合成語音聲明
-export const OutroScene: React.FC<{ date: string }> = ({ date }) => {
+export const OutroScene: React.FC<{ date: string; top?: string; bye?: string }> = ({ date, top, bye }) => {
   const { fps } = useVideoConfig();
+  const t = useStrings();
   return (
     <AbsoluteFill style={{ fontFamily: FONT_FAMILY }}>
       <Background accent={COLORS.brand} />
@@ -31,7 +33,7 @@ export const OutroScene: React.FC<{ date: string }> = ({ date }) => {
         </Enter>
         <Enter delay={Math.round(0.2 * fps)}>
           <div style={{ fontSize: 56, fontWeight: 700, color: COLORS.textDim }}>
-            以上就是今天的
+            {top ?? t.outroTop}
           </div>
         </Enter>
         <Enter delay={Math.round(0.35 * fps)}>
@@ -58,7 +60,7 @@ export const OutroScene: React.FC<{ date: string }> = ({ date }) => {
               color: COLORS.text,
             }}
           >
-            明天見！
+            {bye ?? t.outroBye}
           </div>
         </Enter>
         <Enter delay={Math.round(0.8 * fps)}>

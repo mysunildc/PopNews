@@ -70,6 +70,17 @@ const CATEGORY_MAP: Record<string, CategoryKey> = {
   運動: "sports",
   娛樂: "entertainment",
   影劇: "entertainment",
+  Politics: "politics",
+  Justice: "society",
+  Life: "life",
+  Health: "life",
+  Weather: "life",
+  World: "world",
+  Business: "finance",
+  Tech: "tech",
+  Science: "tech",
+  Sports: "sports",
+  Entertainment: "entertainment",
 };
 
 export const CATEGORY_COLORS: Record<CategoryKey, string> = {
@@ -94,12 +105,18 @@ export const categoryColor = (category: string | undefined) =>
 
 // 日期字串 YYYY-MM-DD → 顯示用文字（以 UTC 計算星期，避免時區造成誤差）
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-export const formatDate = (date: string) => {
+const EN_WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const EN_MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const formatDate = (date: string, lang: "zh" | "en" = "zh") => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!m) return { dotted: date, md: date, weekday: "" };
+  if (!m) return { dotted: date, md: date, weekday: "", short: "" };
   const [, y, mo, d] = m;
   const wd = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d))).getUTCDay();
+  if (lang === "en") {
+    return { dotted: `${EN_MO[Number(mo) - 1]} ${Number(d)}, ${y}`, md: `${EN_MO[Number(mo) - 1]} ${Number(d)}`, weekday: EN_WD[wd], short: EN_WD[wd].slice(0, 3) };
+  }
   return {
+    short: `週${WEEKDAYS[wd]}`,
     dotted: `${y}.${mo}.${d}`,
     md: `${Number(mo)}月${Number(d)}日`,
     weekday: `星期${WEEKDAYS[wd]}`,

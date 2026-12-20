@@ -10,6 +10,7 @@ import {
 import { EditionContext } from "./components/BrandBar";
 import { Subtitles } from "./components/Subtitles";
 import { buildCaptions } from "./lib/captions";
+import { LangContext } from "./lib/i18n";
 import { COLORS, VIDEO } from "./lib/theme";
 import { segmentFrames, sourcesFrames, totalFrames } from "./lib/timing";
 import type { Bgm, PopNewsProps, Segment } from "./schema";
@@ -60,8 +61,11 @@ const sceneName = (seg: Segment, storyIndex: number) => {
 
 export const PopNewsVideo: React.FC<PopNewsProps> = ({
   date,
+  lang,
   edition,
   countText,
+  outroTop,
+  outroBye,
   segments,
   sources,
   bgm,
@@ -72,6 +76,7 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
   let storyCounter = -1;
 
   return (
+    <LangContext.Provider value={lang ?? "zh"}>
     <EditionContext.Provider value={edition ?? ""}>
     <AbsoluteFill style={{ backgroundColor: COLORS.bgTop }}>
       {bgm ? (
@@ -97,7 +102,7 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
               {seg.kind === "intro" ? (
                 <IntroScene date={date} stories={stories} edition={edition} countText={countText} />
               ) : seg.kind === "outro" ? (
-                <OutroScene date={date} />
+                <OutroScene date={date} top={outroTop} bye={outroBye} />
               ) : (
                 <StoryScene
                   segment={seg}
@@ -107,7 +112,7 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
                   durationInFrames={frames}
                 />
               )}
-              <Subtitles captions={buildCaptions(seg.narration, seg.durationSec)} />
+              <Subtitles captions={buildCaptions(seg.narration, seg.durationSec, lang ?? "zh")} />
               {seg.audioSrc ? (
                 <Audio name="旁白" src={resolveAudio(seg.audioSrc)} />
               ) : null}
@@ -122,5 +127,6 @@ export const PopNewsVideo: React.FC<PopNewsProps> = ({
       </Series>
     </AbsoluteFill>
     </EditionContext.Provider>
+    </LangContext.Provider>
   );
 };

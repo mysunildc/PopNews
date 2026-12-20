@@ -43,8 +43,13 @@ export const bgmSchema = z.object({
 // Composition `PopNews` 的 props，由 --props 傳入
 export const popNewsSchema = z.object({
   date: z.string(),
+  // 畫面語言（地區設定的 lang），沒給就是中文
+  lang: z.enum(["zh", "en"]).optional(),
   // 節目名（早報、晚報、一週回顧）；舊的 props 早報沒有這一欄
   edition: z.string().optional(),
+  // 片尾畫面的兩行字（例：That's this week's／See you next week!）；沒給就用該語言的預設
+  outroTop: z.string().optional(),
+  outroBye: z.string().optional(),
   // 開場畫面的則數文字（今天 4 則新聞／本週 7 則大新聞）
   countText: z.string().optional(),
   title: z.string(),

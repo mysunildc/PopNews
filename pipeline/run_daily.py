@@ -1,6 +1,11 @@
 """排程入口：抓新聞 → 改寫稿子 → 配音 → render → 上傳，全部用同一個執行代號。
 
   python pipeline/run_daily.py [日期] [--edition am|pm|week] [--privacy private|unlisted|public] [--no-upload]
+                               [--region us] [--publish-at <ISO 時間>]
+
+--region：做哪個地區（config/regions/<地區>/），沒給就是台灣版。其他地區由 pipeline/dispatch.py 依當地時間啟動，
+          並用 --publish-at 指定整點公開的時間（提早做好、先私人上傳，YouTube 到點自動公開）。
+          美國版的步驟：抓 RSS → 英文寫稿（Claude＋Gemini）→ 找照片 → 英文配音 → 回聽 → render → 上傳 → 字幕。
 
 節目（config/editions.json）：am 早報（預設）、pm 晚報（只看當天 07:00 之後的新聞、避開早報主題）、
 week 一週回顧（不抓新聞，從本週各集挑 7 則）。晚報與回顧的工作檔在 work/<日期>-pm/、work/<日期>-week/。
@@ -23,13 +28,23 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
+# --region 要在 import common 之前變成環境變數：common、各步驟的子程序與 node 的腳本都讀它
+if "--region" in sys.argv:
+    _i = sys.argv.index("--region")
+    if _i + 1 >= len(sys.argv):
+        raise SystemExit("--region 後面要接地區代號")
+    os.environ["POPNEWS_REGION"] = sys.argv[_i + 1]
+    del sys.argv[_i:_i + 2]
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, editions, log, make_key, run_date, split_key, work_dir  # noqa: E402
-from write_script import drop_last_story as drop_story_fields  # noqa: E402
+from common import (REGION, ROOT, editions, log, make_key, media_key, output_file, region, run_date,  # noqa: E402
+                    split_key, work_dir)
 
 PIPE = ROOT / "pipeline"
 VIDEO = ROOT / "video"
 GSV_PY = Path(os.environ.get("GSV_DIR", Path.home() / "tools" / "GPT-SoVITS")) / ".venv" / "Scripts" / "python.exe"
+SEEDVC_PY = Path(os.environ.get("SEEDVC_PY", Path.home() / "tools" / "seed-vc-env" / ".venv" / "Scripts" / "python.exe"))
+RUNNING_DIR = ROOT / "logs"  # 正在做的每一集各放一個 running-<地區>-<代號>.json（dispatch.py 靠它知道台灣版在跑，先不啟動別的地區）
 PY = Path(sys.executable).with_name("python.exe")  # 排程用 pythonw 啟動，子步驟仍用 python.exe
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # pythonw 底下開子程序不要跳主控台視窗
 TAG = "每日"  # LOG 開頭的節目名；main() 依節目改成「晚報」「一週回顧」
@@ -53,7 +68,8 @@ MIN_STORIES = 2
 
 def video_seconds(day: str) -> float:
     """問 Remotion 這份 props 會 render 成幾秒（旁白＋每段留白＋片尾來源卡，算法都在 video/src/lib/timing.ts）。"""
-    proc = subprocess.run([shutil.which("pnpm") or "pnpm", "exec", "remotion", "compositions", f"--props=props/{day}.json"],
+    proc = subprocess.run([shutil.which("pnpm") or "pnpm", "exec", "remotion", "compositions",
+                           f"--props=props/{media_key(day)}.json"],
                           cwd=VIDEO, capture_output=True, timeout=600, creationflags=NO_WINDOW)
     out = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
     found = re.search(r"PopNews\s.*\(([\d.]+) sec\)", out)
@@ -71,6 +87,10 @@ def drop_last_story(day: str) -> str:
     count = len(script["stories"])
     if len(manifest["segments"]) != count + 2:
         raise RuntimeError(f"音檔清單有 {len(manifest['segments'])} 段，和稿子的 {count} 則對不上")
+    if REGION == "tw":
+        from write_script import drop_last_story as drop_story_fields
+    else:
+        from write_script_en import drop_last_story as drop_story_fields
     dropped = drop_story_fields(script)
     del manifest["segments"][-2]
     script_file.write_text(json.dumps(script, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -90,8 +110,8 @@ def captions(day: str) -> None:
         log(f"[{TAG}] 字幕上傳失敗（下一集會補傳）：{exc}")
 
 
-def upload(day: str, privacy: list[str]) -> None:
-    run("上傳", [PY, PIPE / "upload.py", day, *privacy])
+def upload(day: str, privacy: list[str], publish_at: list[str]) -> None:
+    run("上傳", [PY, PIPE / "upload.py", day, *privacy, *publish_at])
     # 重新上傳（刪掉 upload.json 重跑）會得到新的影片，舊影片的字幕紀錄不能留著，否則「字幕」步驟會被略過
     (work_dir(day) / "captions.json").unlink(missing_ok=True)
 
@@ -113,9 +133,10 @@ def render(day: str, video: Path, max_sec: int, tag: str) -> None:
         run("產生 props", ["node", "scripts/build-props.mjs", day], cwd=VIDEO)
     log(f"[{tag}] 影片長度 {seconds:.1f} 秒")
     # 先寫到暫存檔再改名，render 中斷時不會留下會被當成「已完成」的半成品
+    video.parent.mkdir(parents=True, exist_ok=True)
     tmp = video.with_name(f"{day}.rendering.mp4")
     tmp.unlink(missing_ok=True)
-    run("render", ["pnpm", "exec", "remotion", "render", "PopNews", tmp, f"--props=props/{day}.json"], cwd=VIDEO)
+    run("render", ["pnpm", "exec", "remotion", "render", "PopNews", tmp, f"--props=props/{media_key(day)}.json"], cwd=VIDEO)
     tmp.replace(video)
 
 
@@ -127,6 +148,13 @@ def main() -> int:
         if i + 1 >= len(args) or args[i + 1] not in ("private", "unlisted", "public"):
             raise ValueError("--privacy 後面要接 private／unlisted／public")
         privacy = args[i:i + 2]
+        del args[i:i + 2]
+    publish_at = []
+    if "--publish-at" in args:
+        i = args.index("--publish-at")
+        if i + 1 >= len(args):
+            raise ValueError("--publish-at 後面要接時間（ISO 8601，帶時區）")
+        publish_at = args[i:i + 2]
         del args[i:i + 2]
     edition = None
     if "--edition" in args:
@@ -148,33 +176,53 @@ def main() -> int:
     edition = split_key(day)[1]
     cfg = editions()[edition]
     global TAG
-    TAG = "每日" if edition == "am" else cfg["label"]
+    TAG = "每日" if edition == "am" and REGION == "tw" else cfg["label"]
     wd = work_dir(day, create=True)
-    video = ROOT / "output" / f"{day}.mp4"
+    video = output_file(day)
     if not GSV_PY.exists():
         raise RuntimeError(f"找不到 GPT-SoVITS 的 python：{GSV_PY}")
 
-    steps = [
-        ("抓新聞", wd / "news.json", lambda: run("抓新聞", [PY, PIPE / "fetch_news.py", day])),
-        ("改寫稿子", wd / "script.json", lambda: run("改寫稿子", [PY, PIPE / "write_script.py", day])),
-        ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
-        ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day], timeout=7200)),
-        ("render", video, lambda: render(day, video, cfg["max_video_sec"], TAG)),
-        ("上傳", wd / "upload.json", lambda: upload(day, privacy)),
-        ("字幕", wd / "captions.json", lambda: captions(day)),
-        ("網站", wd / "site.json", lambda: publish_site(day)),
-    ]
+    if REGION == "tw":
+        make = [
+            ("抓新聞", wd / "news.json", lambda: run("抓新聞", [PY, PIPE / "fetch_news.py", day])),
+            ("改寫稿子", wd / "script.json", lambda: run("改寫稿子", [PY, PIPE / "write_script.py", day])),
+            ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
+            ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [GSV_PY, PIPE / "tts.py", day], timeout=7200)),
+        ]
+    else:
+        if not SEEDVC_PY.exists():
+            raise RuntimeError(f"找不到 Seed-VC 的 python：{SEEDVC_PY}")
+        make = [
+            ("抓新聞", wd / "news.json", lambda: run("抓新聞", [PY, PIPE / "fetch_rss.py", day])),
+            ("改寫稿子", wd / "script.json", lambda: run("改寫稿子", [PY, PIPE / "write_script_en.py", day], timeout=5400)),
+            ("找照片", wd / "images.json", lambda: run("找照片", [PY, PIPE / "fetch_images.py", day], timeout=600)),
+            ("配音", wd / "audio" / "manifest.json", lambda: run("配音", [SEEDVC_PY, PIPE / "tts_en.py", day], timeout=10800)),
+            ("回聽", wd / "audio" / "check.json", lambda: run("回聽", [GSV_PY, PIPE / "voice_check_en.py", day], timeout=1800)),
+        ]
     if edition == "week":  # 一週回顧不抓新聞，直接用本週各集的稿子與新聞清單
-        steps = steps[1:]
-    if no_upload:
-        steps = steps[:-3]
+        make = make[1:]
+    make.append(("render", video, lambda: render(day, video, cfg["max_video_sec"], TAG)))
+    publish = [
+        ("上傳", wd / "upload.json", lambda: upload(day, privacy, publish_at)),
+        ("字幕", wd / "captions.json", lambda: captions(day)),
+    ]
+    if REGION == "tw" or region().get("site"):
+        publish.append(("網站", wd / "site.json", lambda: publish_site(day)))
+    steps = make if no_upload else make + publish
     log(f"[{TAG}] {day} 開始")
     t0 = time.time()
-    for name, output, step in steps:
-        if output.exists():
-            log(f"[{TAG}] {name} 已有產出（{output.relative_to(ROOT)}），略過")
-            continue
-        step()
+    RUNNING_DIR.mkdir(parents=True, exist_ok=True)
+    # 一集一個檔：同地區兩集同時補跑時，先做完的不會把另一集的標記刪掉
+    running = RUNNING_DIR / f"running-{REGION}-{day}.json"
+    running.write_text(json.dumps({"pid": os.getpid(), "key": day, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z")}), encoding="utf-8")
+    try:
+        for name, output, step in steps:
+            if output.exists():
+                log(f"[{TAG}] {name} 已有產出（{output.relative_to(ROOT)}），略過")
+                continue
+            step()
+    finally:
+        running.unlink(missing_ok=True)
     log(f"[{TAG}] {day} 全部完成，總耗時 {(time.time() - t0) / 60:.1f} 分鐘")
     return 0
 

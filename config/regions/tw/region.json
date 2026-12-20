@@ -1,0 +1,24 @@
+{
+ "note": "台灣版的其他設定留在 config/ 原地；三個時段由 pipeline/register_task.ps1 註冊成各自的排程（改時間兩邊都要改），dispatch 設成 false 表示不由 dispatch.py 啟動，只用來避開這些時段。",
+ "name": "tw",
+ "lang": "zh",
+ "timezone": "Asia/Taipei",
+ "dispatch": false,
+ "slots": {
+  "am": {
+   "time": "07:00"
+  },
+  "pm": {
+   "time": "19:00"
+  },
+  "week": {
+   "time": "21:00",
+   "weekday": 6
+  }
+ },
+ "budget_min": {
+  "am": 40,
+  "pm": 40,
+  "week": 55
+ }
+}

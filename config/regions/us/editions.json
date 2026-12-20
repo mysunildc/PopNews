@@ -1,0 +1,76 @@
+{
+ "am": {
+  "label": "Morning",
+  "suffix": "",
+  "title_tag": "Morning",
+  "count_text": "{n} stories today",
+  "stories": 6,
+  "min_stories": 4,
+  "words": [
+   125,
+   145
+  ],
+  "max_body_words": 150,
+  "rewrite_words": 135,
+  "max_repeats": 1,
+  "max_video_sec": 90,
+  "max_sources": 2,
+  "bgm_offset": 0,
+  "outro": "That's your U.S. in one minute. Subscribe, and see you tonight.",
+  "outro_top": "That's this morning's",
+  "outro_bye": "See you tonight!",
+  "story_words": [
+   16,
+   21
+  ],
+  "first_story_words": 26
+ },
+ "pm": {
+  "label": "Evening",
+  "suffix": "-pm",
+  "title_tag": "Evening",
+  "count_text": "{n} stories tonight",
+  "stories": 6,
+  "min_stories": 4,
+  "news_since": "05:00",
+  "words": [
+   125,
+   145
+  ],
+  "max_body_words": 150,
+  "rewrite_words": 135,
+  "max_repeats": 1,
+  "max_video_sec": 90,
+  "max_sources": 2,
+  "bgm_offset": 5,
+  "outro": "That's your U.S. in one minute. Subscribe, and see you in the morning.",
+  "outro_top": "That's tonight's",
+  "outro_bye": "See you in the morning!",
+  "story_words": [
+   16,
+   21
+  ],
+  "first_story_words": 26
+ },
+ "week": {
+  "label": "Week in Review",
+  "suffix": "-week",
+  "title_tag": "Week in Review",
+  "count_text": "{n} big stories this week",
+  "stories": 7,
+  "min_stories": 5,
+  "words": [
+   230,
+   270
+  ],
+  "max_body_words": 290,
+  "rewrite_words": 255,
+  "max_video_sec": 180,
+  "max_sources": 2,
+  "bgm_offset": 3,
+  "intro_tail": "Here's your week in review.",
+  "outro": "That's your week in one video. Subscribe, and see you next week.",
+  "outro_top": "That's this week's",
+  "outro_bye": "See you next week!"
+ }
+}

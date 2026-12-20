@@ -1,0 +1,47 @@
+{
+ "name": "us",
+ "lang": "en",
+ "timezone": "America/New_York",
+ "dispatch": true,
+ "channel": {
+  "name": "US One Minute",
+  "id": "UCjgmUszEMJRBHeNBp_y0d5w",
+  "token": "secrets/us/token.json"
+ },
+ "slots": {
+  "am": {
+   "time": "07:00"
+  },
+  "pm": {
+   "time": "19:00"
+  },
+  "week": {
+   "time": "21:00",
+   "weekday": 6
+  }
+ },
+ "budget_min": {
+  "am": 50,
+  "pm": 50,
+  "week": 100
+ },
+ "makeup_hours": {
+  "am": 6,
+  "pm": 6,
+  "week": 20
+ },
+ "voice": {
+  "ref_audio": "voice/v2/ref-lively.wav",
+  "kokoro_voice": "am_michael",
+  "speed": 1.1,
+  "tempo": 1.033,
+  "lufs": -23.5
+ },
+ "bgm_gain_db": -3,
+ "site": false,
+ "start": {
+  "am": "2026-12-20",
+  "pm": "2026-12-20",
+  "week": "2026-12-27"
+ }
+}

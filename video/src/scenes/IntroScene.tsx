@@ -14,6 +14,7 @@ import {
   categoryKey,
   formatDate,
 } from "../lib/theme";
+import { useLang, useStrings } from "../lib/i18n";
 import type { Segment } from "../schema";
 
 // 內容區下緣：留給字幕框
@@ -30,7 +31,9 @@ export const IntroScene: React.FC<{
   countText?: string;
 }> = ({ date, stories, edition, countText }) => {
   const { fps } = useVideoConfig();
-  const d = formatDate(date);
+  const lang = useLang();
+  const t = useStrings();
+  const d = formatDate(date, lang);
   const compact = stories.length > COMPACT_OVER;
 
   return (
@@ -87,13 +90,31 @@ export const IntroScene: React.FC<{
           <div
             style={{
               marginTop: 30,
+              display: "flex",
+              alignItems: "center",
+              gap: 20,
               fontSize: 44,
               fontWeight: 700,
               color: COLORS.brand2,
             }}
           >
-            {edition ? `${edition}｜` : ""}
-            {countText ?? `今天 ${stories.length} 則新聞`}
+            {/* 節目名做成實心標籤，一眼看得出是早報、晚報還是一週回顧（使用者 2026-12-20） */}
+            {edition ? (
+              <div
+                style={{
+                  fontSize: 46,
+                  fontWeight: 900,
+                  color: COLORS.bgTop,
+                  backgroundImage: `linear-gradient(90deg, ${COLORS.brand}, ${COLORS.brand2})`,
+                  borderRadius: 999,
+                  padding: "6px 30px 9px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {edition}
+              </div>
+            ) : null}
+            <div>{countText ?? t.countText(stories.length)}</div>
           </div>
         </Enter>
         <div

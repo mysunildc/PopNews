@@ -4,6 +4,7 @@ import { BrandBar } from "../components/BrandBar";
 import { Disclaimer } from "../components/Disclaimer";
 import { Enter } from "../components/Enter";
 import { Phrases } from "../components/Phrases";
+import { useStrings } from "../lib/i18n";
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH } from "../lib/theme";
 import {
   SOURCES_LAYOUT as L,
@@ -26,6 +27,7 @@ const SourcesPage: React.FC<{
   date: string;
 }> = ({ page, pageIndex, pageCount, totalSources, outlets, date }) => {
   const { fps } = useVideoConfig();
+  const t = useStrings();
   return (
     <AbsoluteFill style={{ fontFamily: FONT_FAMILY }}>
       <Background accent="#4D96FF" />
@@ -43,7 +45,7 @@ const SourcesPage: React.FC<{
         }}
       >
         <div style={{ fontSize: 68, fontWeight: 900, color: COLORS.text }}>
-          新聞來源
+          {t.sources}
         </div>
         <div
           style={{
@@ -53,10 +55,10 @@ const SourcesPage: React.FC<{
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          共 {totalSources} 則
+          {t.sourcesTotal(totalSources)}
           {pageCount > 1 ? (
             <span style={{ marginLeft: 24 }}>
-              {pageIndex + 1}／{pageCount} 頁
+              {t.page(pageIndex + 1, pageCount)}
             </span>
           ) : null}
         </div>

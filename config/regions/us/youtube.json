@@ -1,0 +1,28 @@
+{
+ "privacy": "public",
+ "category_id": "25",
+ "language": "en",
+ "extra_tags": [
+  "US One Minute",
+  "US news",
+  "news in one minute",
+  "daily news",
+  "news briefing"
+ ],
+ "disclosure": "The narration is an AI-generated clone of the author's own voice, used with the author's consent. The script is written by AI from the reports listed below; the original reports are the authority.",
+ "hashtags": [
+  "USNews",
+  "USOneMinute",
+  "News"
+ ],
+ "labels": {
+  "sources": "Sources:",
+  "photos": "Photos:",
+  "photo_item": "• Story {n}: {outlet} (cropped)",
+  "music": "Music: {credit}",
+  "page": "Transcript and sources: {url}",
+  "via_google": " (summarized by Google AI)",
+  "bullet": "• ",
+  "sep": " | "
+ }
+}

@@ -1,6 +1,6 @@
 import { COLORS, FONT_FAMILY, SAFE, SAFE_WIDTH, VIDEO } from "../lib/theme";
 
-const TEXT = "本片旁白為 AI 合成語音";
+import { useStrings } from "../lib/i18n";
 
 const textStyle: React.CSSProperties = {
   fontFamily: FONT_FAMILY,
@@ -16,8 +16,9 @@ const textStyle: React.CSSProperties = {
 export const Disclaimer: React.FC<{ inline?: boolean; bottomOffset?: number }> = ({
   inline = false,
   bottomOffset = 30,
-}) =>
-  inline ? (
+}) => {
+  const TEXT = useStrings().disclaimer;
+  return inline ? (
     <div style={textStyle}>{TEXT}</div>
   ) : (
     <div
@@ -32,3 +33,4 @@ export const Disclaimer: React.FC<{ inline?: boolean; bottomOffset?: number }> =
       {TEXT}
     </div>
   );
+};

@@ -20,10 +20,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, log, split_key, work_dir  # noqa: E402
+from common import REGION, ROOT, log, props_file, region, split_key, work_dir, work_root  # noqa: E402
 
 VIDEO = ROOT / "video"
-LANGUAGE = "zh-Hant"  # 和 upload.py 的 defaultAudioLanguage 一致
+LANGUAGE = "zh-Hant" if REGION == "tw" else region()["lang"]  # 和 upload.py 的 defaultAudioLanguage 一致
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_FAILURES = 3  # 一次執行最多容許幾支失敗（各種原因），超過就收工
 
@@ -32,14 +32,10 @@ class QuotaExceeded(RuntimeError):
     """今天的 API 配額用完了：停止補傳，下次再繼續。"""
 
 
-def props_file(key: str) -> Path:
-    return VIDEO / "props" / f"{key}.json"
-
-
 def build(key: str) -> Path:
     """產生 work/<代號>/captions.srt。"""
     out = work_dir(key) / "captions.srt"
-    proc = subprocess.run([shutil.which("node") or "node", "scripts/build-captions.mjs", key], cwd=VIDEO,
+    proc = subprocess.run([shutil.which("node") or "node", "scripts/build-captions.mjs", str(props_file(key)), str(out)], cwd=VIDEO,
                           capture_output=True, timeout=120, creationflags=NO_WINDOW)
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"產生字幕檔失敗：{(proc.stderr or proc.stdout).decode('utf-8', errors='replace')[-500:]}")
@@ -59,7 +55,7 @@ def done(key: str) -> bool:
 def pending() -> list[str]:
     """已上傳、還留著 render 資料、還沒傳過字幕的集數，新的在前。"""
     keys = []
-    for d in sorted((ROOT / "work").iterdir(), reverse=True):
+    for d in sorted(work_root().iterdir(), reverse=True):
         try:
             split_key(d.name)
         except ValueError:

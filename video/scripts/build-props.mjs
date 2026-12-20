@@ -17,6 +17,9 @@
 // 新聞照片：work/<日期>/images.json（pipeline/fetch_images.py 產生）有哪幾則就放哪幾則，
 // 檔案複製到 video/public/images/<日期>/；--no-images 可關閉。
 //
+// 地區：環境變數 POPNEWS_REGION（沒設就是 tw）。其他地區的工作檔在 work/<地區>/<代號>/、節目設定在
+// config/regions/<地區>/editions.json，輸出的 props 與 public 底下的資料夾名稱前面加「<地區>-」，並帶上語言。
+//
 // 背景音樂：config/bgm.json 的 tracks 依日期輪流選一首（檔案放在 video/public/bgm/），沒有設定檔或清單是空的就不加。
 
 import fs from "node:fs";
@@ -25,6 +28,10 @@ import { fileURLToPath } from "node:url";
 
 const VIDEO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_DIR = path.resolve(VIDEO_DIR, "..");
+const REGION = process.env.POPNEWS_REGION || "tw";
+const REGION_DIR = path.join(REPO_DIR, "config", "regions", REGION);
+const WORK_DIR = REGION === "tw" ? path.join(REPO_DIR, "work") : path.join(REPO_DIR, "work", REGION);
+const mediaKey = (key) => (REGION === "tw" ? key : `${REGION}-${key}`);
 const CHARS_PER_SEC = 4.3; // 沒有音檔時的估算語速（每秒中文字數）
 const MIN_SEGMENT_SEC = 1.5;
 
@@ -50,13 +57,16 @@ for (let i = 0; i < args.length; i++) {
 if (!opts.date && !opts.script) fail("請給日期（YYYY-MM-DD）或 --script <路徑>");
 
 const scriptPath = path.resolve(
-  opts.script ?? path.join(REPO_DIR, "work", opts.date, "script.json"),
+  opts.script ?? path.join(WORK_DIR, opts.date, "script.json"),
 );
 if (!fs.existsSync(scriptPath)) fail(`找不到 script.json：${scriptPath}`);
 const script = JSON.parse(fs.readFileSync(scriptPath, "utf8"));
 
 // key 是執行代號（工作檔、音檔、照片、props 的資料夾／檔名都用它）；date 是畫面上顯示的日期
-const editions = JSON.parse(fs.readFileSync(path.join(REPO_DIR, "config", "editions.json"), "utf8"));
+const editions = JSON.parse(
+  fs.readFileSync(REGION === "tw" ? path.join(REPO_DIR, "config", "editions.json") : path.join(REGION_DIR, "editions.json"), "utf8"),
+);
+const regionCfg = JSON.parse(fs.readFileSync(path.join(REGION_DIR, "region.json"), "utf8"));
 if (!opts.date && !script.date) fail("script.json 沒有 date 欄位，請用參數指定日期");
 // 只給 --script 時，從稿子的日期與節目組出代號（稿子的 date 是純日期，節目另存在 edition）
 const key = opts.date ?? script.date + (editions[script.edition ?? "am"]?.suffix ?? "");
@@ -110,12 +120,12 @@ if (manifestPath && fs.existsSync(manifestPath)) {
     return { src, name: `${String(i).padStart(2, "0")}-${path.basename(src)}`, durationSec: item.durationSec };
   });
   // 複製到 public/audio/<日期>/（先清掉舊的，避免殘留）
-  const destDir = path.join(VIDEO_DIR, "public", "audio", key);
+  const destDir = path.join(VIDEO_DIR, "public", "audio", mediaKey(key));
   fs.rmSync(destDir, { recursive: true, force: true });
   fs.mkdirSync(destDir, { recursive: true });
   plan.forEach(({ src, name, durationSec }, i) => {
     fs.copyFileSync(src, path.join(destDir, name));
-    segments[i].audioSrc = `audio/${key}/${name}`;
+    segments[i].audioSrc = `audio/${mediaKey(key)}/${name}`;
     segments[i].durationSec = durationSec;
   });
   audioUsed = true;
@@ -129,7 +139,7 @@ const imagesPath = path.join(path.dirname(scriptPath), "images.json");
 let imageCount = 0;
 if (!opts.noImages && fs.existsSync(imagesPath)) {
   const images = JSON.parse(fs.readFileSync(imagesPath, "utf8"));
-  const destDir = path.join(VIDEO_DIR, "public", "images", key);
+  const destDir = path.join(VIDEO_DIR, "public", "images", mediaKey(key));
   fs.rmSync(destDir, { recursive: true, force: true });
   stories.forEach((_, i) => {
     const img = images[`story${i + 1}`];
@@ -139,7 +149,7 @@ if (!opts.noImages && fs.existsSync(imagesPath)) {
     fs.mkdirSync(destDir, { recursive: true });
     fs.copyFileSync(src, path.join(destDir, path.basename(src)));
     const seg = segments[i + 1]; // segments[0] 是開場
-    seg.imageSrc = `images/${key}/${path.basename(src)}`;
+    seg.imageSrc = `images/${mediaKey(key)}/${path.basename(src)}`;
     seg.imageCredit = img.outlet;
     imageCount++;
   });
@@ -168,10 +178,12 @@ if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
     const track = tracks[(dayNumber + (edition.bgm_offset ?? 0)) % tracks.length]; // 同一天的早報、晚報不要同一首
     const file = path.join(VIDEO_DIR, "public", "bgm", track.file);
     if (!fs.existsSync(file)) fail(`找不到背景音樂：${file}`);
+    // 地區的旁白響度和台灣版不同時（美國版小 3 dB），背景音樂跟著調，兩者的比例才一樣
+    const gain = 10 ** ((regionCfg.bgm_gain_db ?? 0) / 20);
     bgm = {
       src: `bgm/${track.file}`,
-      volume: cfg.volume,
-      sourcesVolume: cfg.sources_volume,
+      volume: Math.round(cfg.volume * gain * 10000) / 10000,
+      sourcesVolume: Math.round(cfg.sources_volume * gain * 10000) / 10000,
       ...(track.credit ? { credit: track.credit } : {}),
     };
   }
@@ -179,6 +191,9 @@ if (!opts.noBgm && fs.existsSync(bgmConfigPath)) {
 
 const props = {
   date,
+  ...(regionCfg.lang && regionCfg.lang !== "zh" ? { lang: regionCfg.lang } : {}),
+  ...(edition.outro_top ? { outroTop: edition.outro_top } : {}),
+  ...(edition.outro_bye ? { outroBye: edition.outro_bye } : {}),
   // 節目名一律顯示（使用者 2026-12-20：早報也要看得出是早報）
   edition: edition.label,
   countText: edition.count_text.replace("{n}", String(stories.length)),
@@ -188,7 +203,7 @@ const props = {
   ...(bgm ? { bgm } : {}),
 };
 
-const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${key}.json`));
+const outPath = path.resolve(opts.out ?? path.join(VIDEO_DIR, "props", `${mediaKey(key)}.json`));
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(props, null, 2) + "\n", "utf8");
 

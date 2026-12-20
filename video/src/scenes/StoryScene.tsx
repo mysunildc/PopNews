@@ -21,6 +21,7 @@ import {
   categoryKey,
 } from "../lib/theme";
 import { balanceTwoLines, textWidth, wrapText } from "../lib/wrap";
+import { useStrings } from "../lib/i18n";
 import type { Chart, Segment } from "../schema";
 
 // 內容區下緣：留給字幕框（字幕框約在 y 1330–1516）
@@ -123,6 +124,7 @@ const ChartCard: React.FC<{ chart: Chart; color: string; startFrame: number }> =
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const t = useStrings();
   const max = Math.max(...chart.items.map((i) => i.value), 1e-9);
   const rowHeight = [0, 0, 100, 82, 60][chart.items.length] ?? 60;
   return (
@@ -142,7 +144,7 @@ const ChartCard: React.FC<{ chart: Chart; color: string; startFrame: number }> =
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <div style={{ fontSize: 40, fontWeight: 900, color: COLORS.text }}>{chart.title}</div>
-        <div style={{ fontSize: 28, fontWeight: 600, color: COLORS.textDim }}>單位：{chart.unit}</div>
+        <div style={{ fontSize: 28, fontWeight: 600, color: COLORS.textDim }}>{t.unit(chart.unit)}</div>
       </div>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 14 }}>
         {chart.items.map((item, i) => {
@@ -195,12 +197,14 @@ const ChartCard: React.FC<{ chart: Chart; color: string; startFrame: number }> =
         })}
       </div>
       <div style={{ fontSize: 24, fontWeight: 600, color: COLORS.textFaint, textAlign: "right" }}>
-        PopNews 製圖・數字出自片尾所列報導
+        {t.chartNote}
       </div>
     </div>
   );
 };
-const Photo: React.FC<{ src: string; credit?: string; color: string }> = ({ src, credit, color }) => (
+const Photo: React.FC<{ src: string; credit?: string; color: string }> = ({ src, credit, color }) => {
+  const t = useStrings();
+  return (
   <div
     style={{
       position: "relative",
@@ -230,11 +234,12 @@ const Photo: React.FC<{ src: string; credit?: string; color: string }> = ({ src,
           fontWeight: 600,
         }}
       >
-        圖片來源：{credit}
+        {t.photo(credit)}
       </div>
     ) : null}
   </div>
-);
+  );
+};
 
 export const StoryScene: React.FC<{
   segment: Segment;
@@ -244,6 +249,7 @@ export const StoryScene: React.FC<{
   durationInFrames: number;
 }> = ({ segment, index, total, date, durationInFrames }) => {
   const { fps } = useVideoConfig();
+  const t = useStrings();
   const color = categoryColor(segment.category);
   // 有照片時版面較擠，重點字卡只放前兩張
   const frame = useCurrentFrame();
@@ -305,7 +311,7 @@ export const StoryScene: React.FC<{
                 size={40}
                 color="#0A0F1F"
               />
-              {segment.category ?? "新聞"}
+              {segment.category ?? t.newsFallback}
             </div>
             <div
               style={{
@@ -315,7 +321,7 @@ export const StoryScene: React.FC<{
                 fontVariantNumeric: "tabular-nums",
               }}
             >
-              第 {index + 1} 則／共 {total} 則
+              {t.storyOf(index + 1, total)}
             </div>
           </div>
         </Enter>

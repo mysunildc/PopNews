@@ -1,9 +1,12 @@
-import { CHANNEL_NAME, COLORS } from "../lib/theme";
+import { useStrings } from "../lib/i18n";
+import { COLORS } from "../lib/theme";
 
 // 訂閱提示：開場與片尾共用（2026-12-14 使用者要求加在開場，12-15 同意片尾也放）
 export const SubscribeHint: React.FC<{ style?: React.CSSProperties }> = ({
   style,
-}) => (
+}) => {
+  const t = useStrings();
+  return (
   <div
     style={{
       padding: "18px 28px",
@@ -16,10 +19,11 @@ export const SubscribeHint: React.FC<{ style?: React.CSSProperties }> = ({
     }}
   >
     <div style={{ fontSize: 36, fontWeight: 700 }}>
-      想在一分鐘內聽完每天的新聞？
+      {t.subscribeLine1}
     </div>
     <div style={{ fontSize: 48, fontWeight: 900 }}>
-      記得訂閱「{CHANNEL_NAME}」
+      {t.subscribeLine2(t.channel)}
     </div>
   </div>
 );
+};

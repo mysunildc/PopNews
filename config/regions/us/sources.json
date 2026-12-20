@@ -1,0 +1,209 @@
+{
+ "note": "美國版的新聞來源（RSS／Atom）。ai：claude＝robots.txt 沒有點名封鎖 Claude，可以交給 Claude；google＝封鎖 Claude 但允許 Google AI，只交給 Gemini。section 只用來控制各類題材的份量。Forbes（條款禁改寫）、CNET（條款禁用於 AI）、TMZ 與 Us Weekly（條款禁止）、美聯社、彭博社不用（2026-12-19 查證，見 docs/news-sources.md）。",
+ "max_age_hours": 24,
+ "feeds": [
+  {
+   "outlet": "PBS News",
+   "url": "https://www.pbs.org/newshour/feeds/rss/headlines",
+   "limit": 12,
+   "ai": "claude",
+   "section": "top"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/main",
+   "limit": 12,
+   "ai": "claude",
+   "section": "top"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/us",
+   "limit": 12,
+   "ai": "claude",
+   "section": "top"
+  },
+  {
+   "outlet": "Axios",
+   "url": "https://api.axios.com/feed/",
+   "limit": 12,
+   "ai": "claude",
+   "section": "top"
+  },
+  {
+   "outlet": "Time",
+   "url": "https://time.com/feed/",
+   "limit": 6,
+   "ai": "claude",
+   "section": "top"
+  },
+  {
+   "outlet": "Washington Post",
+   "url": "https://feeds.washingtonpost.com/rss/national",
+   "limit": 8,
+   "ai": "google",
+   "section": "top"
+  },
+  {
+   "outlet": "Los Angeles Times",
+   "url": "https://www.latimes.com/world-nation/rss2.0.xml",
+   "limit": 6,
+   "ai": "google",
+   "section": "top"
+  },
+  {
+   "outlet": "Newsweek",
+   "url": "https://www.newsweek.com/rss",
+   "limit": 8,
+   "ai": "google",
+   "section": "top"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/moneywatch",
+   "limit": 6,
+   "ai": "claude",
+   "section": "money"
+  },
+  {
+   "outlet": "Fortune",
+   "url": "https://fortune.com/feed/",
+   "limit": 5,
+   "ai": "claude",
+   "section": "money"
+  },
+  {
+   "outlet": "Fox Business",
+   "url": "https://moxie.foxbusiness.com/google-publisher/latest.xml",
+   "limit": 5,
+   "ai": "claude",
+   "section": "money"
+  },
+  {
+   "outlet": "Kiplinger",
+   "url": "https://www.kiplinger.com/feed/all",
+   "limit": 4,
+   "ai": "claude",
+   "section": "money"
+  },
+  {
+   "outlet": "MarketWatch",
+   "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+   "limit": 5,
+   "ai": "google",
+   "section": "money"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/technology",
+   "limit": 4,
+   "ai": "claude",
+   "section": "tech"
+  },
+  {
+   "outlet": "Engadget",
+   "url": "https://www.engadget.com/rss.xml",
+   "limit": 6,
+   "ai": "claude",
+   "section": "tech"
+  },
+  {
+   "outlet": "Gizmodo",
+   "url": "https://gizmodo.com/feed",
+   "limit": 5,
+   "ai": "claude",
+   "section": "tech"
+  },
+  {
+   "outlet": "CBS Sports",
+   "url": "https://www.cbssports.com/rss/headlines/",
+   "limit": 10,
+   "ai": "claude",
+   "section": "sports"
+  },
+  {
+   "outlet": "Fox Sports",
+   "url": "https://api.foxsports.com/v2/content/optimized-rss?partnerKey=MB0Wehpmuj2lUhuRhQaafhBjAJqaPU244mlTDK1i&size=30",
+   "limit": 8,
+   "ai": "claude",
+   "section": "sports"
+  },
+  {
+   "outlet": "NBC Sports",
+   "url": "https://www.nbcsports.com/index.atom",
+   "limit": 4,
+   "ai": "claude",
+   "section": "sports"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/entertainment",
+   "limit": 5,
+   "ai": "claude",
+   "section": "entertainment"
+  },
+  {
+   "outlet": "E! Online",
+   "url": "https://www.eonline.com/syndication/feeds/rssfeeds/topstories.xml",
+   "limit": 8,
+   "ai": "google",
+   "section": "entertainment"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/health",
+   "limit": 5,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "PBS News",
+   "url": "https://www.pbs.org/newshour/feeds/rss/health",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "KFF Health News",
+   "url": "https://kffhealthnews.org/feed/",
+   "limit": 3,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "CBS News",
+   "url": "https://www.cbsnews.com/latest/rss/science",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "PBS News",
+   "url": "https://www.pbs.org/newshour/feeds/rss/science",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "Space.com",
+   "url": "https://www.space.com/feeds/all",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "Live Science",
+   "url": "https://www.livescience.com/feeds/all",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  },
+  {
+   "outlet": "Popular Science",
+   "url": "https://www.popsci.com/feed/",
+   "limit": 4,
+   "ai": "claude",
+   "section": "health-science"
+  }
+ ]
+}

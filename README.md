@@ -5,11 +5,13 @@
 ## 功能
 
 - **三個節目自動產出**：早報（每天 07:00）、晚報（每天 19:00）、一週回顧（週日 21:00），做完自動上傳到 YouTube「台灣新聞一分鐘」頻道。
-- **抓新聞與選稿**：17 家台灣媒體（RSS／新聞 sitemap／列表頁），由 Claude 從清單挑 3～5 則一般民眾最該知道、和台灣相關的新聞，越多家媒體報導的事件越優先。
+- **抓新聞與選稿**：17 家台灣媒體（RSS／新聞 sitemap／列表頁），由 Claude 從清單挑 6 則（每則一兩句）一般民眾最該知道、和台灣相關的新聞，越多家媒體報導的事件越優先。
 - **改寫旁白**：依 `config/style.md` 的風格用自己的話改寫，約一分鐘、硬上限 1 分 30 秒；開場先講一句當天最吸引人的新聞（hook），再接「HI! Pop News 來囉，今天是…」。
 - **本人聲音配音**：GPT-SoVITS 微調模型；中文用台灣讀音表修正讀音，逐字母唸的英文縮寫改用美式唸法再轉成本人音色；每句聽回檢查，唸錯就重唸。
 - **直式影片**：程式產生的圖卡與統計長條圖、每則一張來源報導照片（只取中央一部分並標出處）、阿拉伯數字字幕、真實樂器錄音的背景音樂，片尾列出新聞來源。
 - **上傳**：說明欄附新聞來源與 hashtag，標示 AI 合成內容；已上傳的不會重複上傳。每支影片附 CC 字幕（照稿子與每段時間產生，不靠語音辨識），外國觀眾可用 YouTube 自動翻譯。
+
+- **美國版「US One Minute」**（2026-12-20 上線）：同一套程式做英文版，美東時間每天 07:00、19:00 與週日 21:00 整點公開到另一個頻道。新聞來自 29 個美國媒體的 RSS；Claude 選題寫稿，封鎖 Claude 但開放 Google AI 的 5 家只交給 Gemini 處理並在說明欄標明；配音是英文語音合成再轉成使用者本人的音色。
 
 ## 重點
 
@@ -20,6 +22,7 @@
 - 加新聞來源前先看對方的 `robots.txt`，明文禁止 AI 使用或點名封鎖 Claude 的不收（例外與已排除的名單見 `docs/news-sources.md`）。
 - 新聞照片受著作權保護：只取中央一部分（面積不超過原圖 2/3）並標出處，這只是縮小引用範圍、不等於取得授權；電視新聞截圖不使用（見智財局函釋）。
 - 每部影片設 `containsSyntheticMedia=true`（Studio 的「AI 使用」顯示「是」）。
+- 多地區：台灣版的設定、工作資料、輸出都在原位；其他地區放在 `config/regions/<地區>/`、`work/<地區>/`、`output/<地區>/`。美國版由每 10 分鐘執行一次的 `pipeline/dispatch.py` 依美東時間安排開工（避開台灣版的時段，一次只做一集），做完先私人上傳並設定 YouTube 定時公開。
 - 背景音樂只用真實樂器實錄、可放 YouTube 的授權（CC0 優先）。
 
 ## 流程
@@ -52,7 +55,10 @@ pipeline/run_daily.py（Windows 工作排程器「PopNews 每日影片」，每�
 ```powershell
 python pipeline/run_daily.py                       # 日期可省略（預設今天）；測試可加 --privacy private
 python pipeline/run_daily.py [日期] --edition pm|week   # 晚報／一週回顧；加 --no-upload 只做到影片、不上傳
-pwsh -File pipeline/register_task.ps1               # 註冊／更新三個排程（早報 07:00、晚報 19:00、週日回顧 21:00）
+pwsh -File pipeline/register_task.ps1               # 註冊／更新排程（早報 07:00、晚報 19:00、週日回顧 21:00，以及每 10 分鐘的分派）
+python pipeline/dispatch.py --plan                  # 看美國版接下來兩天幾點開工、幾點公開（只印出，不執行）
+python pipeline/run_daily.py [日期] --region us --edition pm --no-upload   # 手動做一集美國版（不上傳）
+python -m pytest tests -q                           # 排程分派與英文寫稿檢查的測試
 ```
 
 - 排程用 `pythonw.exe` 執行（不跳視窗）。一週回顧錯過週日、隔天補跑時會自動回到剛結束的那一週。
@@ -87,11 +93,14 @@ python pipeline/upload.py 2026-11-29         # 公開狀態看 config/youtube.js
 - 2026-12-20 每支影片加上 CC 字幕（`pipeline/captions.py`）；舊影片分批補，還沒補完的每集會順便補 2 支。
 - 2026-12-19 依 Studio 數據調整（續看比率決定觀看數）：開場只唸一句重點、標題重點在前、早報和晚報與上一集重覆最多 1 則；之後每週看續看比率的變化。
 
+- 2026-12-20 美國版「US One Minute」上線：美東每天 07:00、19:00 整點公開，一週回顧從美東 12/27（週日 21:00）開始；美國版的網頁還沒做。早報、晚報改成 6 則、每則一兩句（原本 4 則）。
+
 每次工作的過程、使用者的決定與試聽結果記在 [`工作紀錄/`](工作紀錄/)（一天一個檔）。
 
 ## 相關文件
 
 - `ARCHITECTURE.md`：功能圖與系統圖（方塊圖）。
+- `docs/superpowers/specs/2026-12-20-us-production-design.md`：美國版與多地區架構的設計。
 - `docs/news-sources.md`：新聞來源清單、各家抓法與則數、不收的來源與原因。
 - `docs/voice.md`：配音環境（GPT-SoVITS、Kokoro、Seed-VC）、聲音設定、台灣讀音、回聽重唸、英文縮寫、微調聲音。
 - `docs/youtube.md`：頻道、OAuth、上傳設定、配額、頻道功能與營利門檻、用 Studio 改頻道設定的方法。
