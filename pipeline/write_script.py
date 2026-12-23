@@ -141,6 +141,19 @@ def intro_text(day: str, hook: str = "", tail: str = "。", greeting: bool = Tru
     return f"{hook}HI! Pop News 來囉，今天是{zh_date(day)}{zh_weekday(day)}{tail}"
 
 
+# 感嘆詞「欸」接在連接詞後面（「但欸，」）會被連著唸；前面補逗號，字幕與配音才會在「但」後面停一下
+# （使用者 2026-12-23：「但欸」要斷成「但，欸」）。句尾的語氣詞（「差有夠大欸。」）不動
+BARE_EI = re.compile(r"(但是|但|不過|可是|只是|結果|然後|而且|所以|沒想到|誰知道)欸(?=[，！])")
+
+
+def pause_before_ei(script: dict) -> dict:
+    for holder in [script, *script.get("stories", [])]:
+        for field in ("hook", "narration"):
+            if isinstance(holder.get(field), str):
+                holder[field] = BARE_EI.sub(r"\1，欸", holder[field])
+    return script
+
+
 def clean_hashtags(raw: list) -> list[str]:
     """只留文字與數字（YouTube 的 hashtag 不能有空白與標點），去重，最多 3 個。"""
     tags = ["".join(ch for ch in str(t) if ch.isalnum()) for t in raw or []]
@@ -496,7 +509,7 @@ def main() -> int:
     allowed = max(0, MAX_FOREIGN - len(same_topic))
 
     def build(note: str) -> dict:
-        script = attach_sources(generate(note), news, min_stories, cfg["max_sources"])
+        script = pause_before_ei(attach_sources(generate(note), news, min_stories, cfg["max_sources"]))
         script["date"], script["edition"] = day, edition  # retitle 重組標題時要用
         if "max_repeats" in cfg:
             limit_repeats(script, cfg["max_repeats"])

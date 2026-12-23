@@ -31,6 +31,9 @@ MULTI_OK = set("期微究質擁暫帆昔檔酵穴識攜儲諷")
 # 萌典除了本調還收了輕聲又音、但台灣口語唸本調的輕聲詞，一律取消輕聲
 # 2026-12-15 使用者回報：「部分」的分要四聲（萌典 bù fèn，又音 bù fen）
 FORCE_NOT_NEUTRAL = {"部分"}
+# 萌典查不到台灣口語唸法的字，直接指定（繁體 → 拼音）
+# 2026-12-23 使用者回報：語助詞「欸」要唸ㄟˊ（中文前端預設唸成 ai3）
+MANUAL = {"欸": ["ei2"]}
 
 TONE = {"ā": "a1", "á": "a2", "ǎ": "a3", "à": "a4", "ē": "e1", "é": "e2", "ě": "e3", "è": "e4",
         "ī": "i1", "í": "i2", "ǐ": "i3", "ì": "i4", "ō": "o1", "ó": "o2", "ǒ": "o3", "ò": "o4",
@@ -121,6 +124,7 @@ def main() -> int:
         table[simp] = tw
         print(f"{term}：大陸 {' '.join(mainland)} → 台灣 {' '.join(tw)}")
 
+    table.update({t2s.convert(term): list(tw) for term, tw in MANUAL.items()})
     not_neutral = neutral_words_to_drop(review)
     out = ROOT / "config" / "tw_pinyin.json"
     out.write_text(json.dumps({"pinyin": table, "not_neutral": not_neutral}, ensure_ascii=False, indent=1) + "\n",
