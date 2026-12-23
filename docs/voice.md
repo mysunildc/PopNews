@@ -28,6 +28,8 @@
 - GPT-SoVITS 中文前端用大陸讀音（淑 shū、星期 qī、垃圾 lājī）與大陸輕聲習慣（休息 xiū xi）。
 - `config/tw_pinyin.json` 是台灣讀音表與「取消輕聲」詞表，由 `pipeline/build_tw_pinyin.py` 到萌典（教育部辭典資料）逐一查證產生；`pipeline/tw_pinyin.py` 在合成（`tts.py`）與訓練文字前處理時套進前端。讀音表裡的詞也會登記進分詞詞典，避免被切開而對不到（例：「倒是」）。
 - 要加字詞就改 `build_tw_pinyin.py` 的候選清單後重跑。
+- 萌典查不到的口語唸法寫在 `build_tw_pinyin.py` 的 `MANUAL`（例：語助詞「欸」唸ㄟˊ）。
+- 感嘆詞「欸」（前後都是標點）的尾音會拉長：`tts.py` 在「欸」前面切開分段合成，把後段開頭那個音的尾段拉長 `EI_HOLD` 倍（預設 2.2，`config/voice.json` 的 `ei_hold` 可改，設 1 關閉）。句尾的語氣詞「…欸。」不處理。
 
 ## 回聽重唸
 

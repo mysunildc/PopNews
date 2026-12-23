@@ -108,6 +108,96 @@ def split_sentences(text: str) -> list[str]:
     return merged
 
 
+# ---- 感嘆詞「欸」：尾音拉長 ----
+# 使用者 2026-12-23 試聽：「欸」的尾音要多拖一點。模型唸出來只有 0.25～0.3 秒，在文字上加刪節號、破折號、疊字
+# 都控制不了長度（實測六種寫法，有的還把前後的字黏在一起），所以用後製：在「欸」前面切開分段合成，
+# 「欸」就是後段開頭的第一個音，位置確定，再把它的尾段拉長
+EI_LEAD = re.compile(r"(?<=[，；：、。！？])欸(?=[，！])")  # 感嘆詞：前後都是標點。句尾的語氣詞（「有夠大欸。」）不算
+EI_HOLD = 2.2          # 尾段拉長的倍數；voice.json 的 ei_hold 可改，1 以下＝不拉長
+EI_HEAD = 0.35         # 開頭這個比例不動（起音維持原樣）
+EI_TAIL_SEC = 0.04     # 最後這段不動（自然收尾）
+EI_GAP_SEC = 0.15      # 「但，」和「欸」之間的停頓（整句合成時實測約 0.13 秒）
+EI_PAUSE_SEC = 0.25    # 句中的「欸」和後面的字最多停這麼久：分段合成時模型把它當句首，後面會停 0.7 秒，太拖
+EI_MIN_SEC, EI_MAX_SEC = 0.1, 0.6  # 開頭第一個音的長度在這範圍內才當成「欸」；太長表示和後面的字黏在一起，不處理
+
+
+def split_interjections(text: str) -> list[str]:
+    """在感嘆詞「欸」前面切開，讓「欸」落在後段的開頭。前後任一段太短（單獨合成不穩）就不切。"""
+    count = lambda t: len(re.findall(r"\w", t))
+    parts, last = [], 0
+    for m in EI_LEAD.finditer(text):
+        if count(text[last:m.start()]) >= MIN_SENTENCE_CHARS and count(text[m.start():]) >= MIN_SENTENCE_CHARS:
+            parts.append(text[last:m.start()])
+            last = m.start()
+    parts.append(text[last:])
+    return parts
+
+
+def _wsola(audio, sr: int, out_to_in):
+    """變速不變調（WSOLA）。out_to_in(輸出取樣位置) → 輸入取樣位置；斜率 1 的區段會原樣複製。"""
+    import numpy as np
+    win = int(0.025 * sr) // 2 * 2
+    hop, tol = win // 2, int(0.01 * sr)  # 容許挪動 10 毫秒，涵蓋 100 Hz 以上的一個基頻週期
+    pad = win + tol
+    x = np.concatenate([np.zeros(pad, dtype=np.float32), audio.astype(np.float32), np.zeros(pad + win, dtype=np.float32)])
+    window = np.hanning(win + 1)[:win].astype(np.float32)
+    total = 0
+    while out_to_in(total) < len(audio):
+        total += hop
+    out = np.zeros(total + win, dtype=np.float32)
+    prev = None
+    for k in range(total // hop + 1):
+        ideal = int(round(out_to_in(k * hop))) + pad - hop  # 視窗中心對準輸出位置
+        pos = ideal
+        if prev is not None:
+            natural = prev + hop  # 上一格在輸入裡的自然延續
+            if abs(natural - ideal) <= tol:
+                pos = natural
+            else:  # 在容許範圍內找和自然延續最像的位置，波形才接得上
+                target = x[natural:natural + win]
+                lo = max(0, ideal - tol)
+                cands = np.lib.stride_tricks.sliding_window_view(x[lo:ideal + tol + win], win)
+                score = cands @ target / (np.sqrt((cands ** 2).sum(axis=1)) + 1e-9)
+                pos = lo + int(score.argmax())
+        pos = max(0, min(pos, len(x) - win))
+        out[k * hop:k * hop + win] += x[pos:pos + win] * window
+        prev = pos
+    return out[hop:hop + total]
+
+
+def hold_interjection(audio, sr: int, factor: float, max_pause: float | None = None):
+    """把開頭第一個音（「欸」）的尾段拉長 factor 倍；max_pause 有給時，它和下一個字之間的停頓最多留這麼久。
+    找不到獨立的第一個音就原樣回傳。"""
+    import numpy as np
+    if factor <= 1:
+        return audio
+    energy, n = _frames(audio, sr)
+    loud = energy > 0.06 * energy.max()
+    idx = loud.nonzero()[0]
+    if not len(idx):
+        return audio
+    start = idx[0]
+    end = next((k for k in range(start + 1, len(loud) - 2) if not loud[k:k + 3].any()), None)  # 後面至少 60 毫秒沒聲音
+    if end is None or not EI_MIN_SEC <= (end - start) * FRAME_SEC <= EI_MAX_SEC:
+        return audio
+    a = start * n + int(EI_HEAD * (end - start) * n)
+    b = end * n - int(EI_TAIL_SEC * sr)
+    if b - a < int(0.04 * sr):
+        return audio
+    seg = audio[start * n:end * n + n]  # 多帶一格當收尾
+    a, b = a - start * n, b - start * n
+    long_b = a + (b - a) * factor
+    held = _wsola(seg, sr, lambda u: u if u <= a else a + (u - a) / factor if u <= long_b else b + (u - long_b))
+    rest = audio[end * n + n:]
+    if max_pause is not None:
+        nxt = next((k for k in range(end + 1, len(loud)) if loud[k]), None)  # 下一個字從哪一格開始
+        if nxt is not None and (nxt - end - 1) * FRAME_SEC > max_pause:
+            # 拿掉停頓的中段：「欸」的收尾留 40 毫秒，其餘留在下一個字前面，氣音、擦音這類很小聲的字頭才不會被切掉
+            keep = min(int(0.04 * sr), int(max_pause * sr))
+            rest = np.concatenate([rest[:keep], audio[nxt * n - (int(max_pause * sr) - keep):]])
+    return np.concatenate([audio[:start * n], held, rest]).astype(np.float32)
+
+
 def synthesize_once(tts, voice: dict, tts_text: str, prompt_text: str, seed: int) -> tuple[int, "object"]:
     """合成一句，回傳（取樣率、未調整音量的 float32）。"""
     import numpy as np
@@ -143,7 +233,16 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
     seed = voice.get("seed", 42)
     tries = max(1, voice.get("check_tries", DEFAULT_TRIES)) if checker else 1
     pieces, sr = [], 0
-    for sentence in split_sentences(text):
+    hold = voice.get("ei_hold", EI_HOLD)
+    parts = split_interjections(text) if hold > 1 else [text]
+    chunks = []  # （文字, 和前一段之間的停頓）
+    for p, part in enumerate(parts):
+        if p + 1 < len(parts):
+            part = part.rstrip("，；：、 ")  # 後面接「欸」：停頓由接音訊時另外加
+        for k, sentence in enumerate(split_sentences(part)):
+            mid = p > 0 and k == 0 and not re.search(r"[。！？][」』）”]*$", parts[p - 1].rstrip())
+            chunks.append((sentence, EI_GAP_SEC if mid else SENTENCE_GAP_SEC))
+    for sentence, gap in chunks:
         tts_text = to_tts_text(sentence, converter)
         spliced = None
         if checker and spoken_acronyms(tts_text):
@@ -158,8 +257,14 @@ def synthesize(tts, voice: dict, text: str, converter, checker=None, report=None
             if result.get("acronyms"):
                 entry["acronyms"] = result["acronyms"]
             report.append(entry)
+        mid = gap == EI_GAP_SEC  # 接在「但，」後面的「欸」：兩段各自帶的靜音去掉，停頓才不會疊成快 1 秒
+        if hold > 1 and re.match(r"欸[，！]", sentence):
+            audio = hold_interjection(audio, sr, hold, EI_PAUSE_SEC if mid else None)
+        if mid and pieces:
+            pieces[-1] = _trim(pieces[-1], sr, head=False)
+            audio = _trim(audio, sr, tail=False)
         if pieces:
-            pieces.append(np.zeros(int(SENTENCE_GAP_SEC * sr), dtype=np.float32))
+            pieces.append(np.zeros(int(gap * sr), dtype=np.float32))
         pieces.append(audio)
     if not pieces:
         raise RuntimeError(f"旁白是空的，無法合成：{text!r}")
@@ -249,13 +354,15 @@ def _frames(audio, sr: int):
     return np.sqrt((audio[:m * n].reshape(m, n) ** 2).mean(axis=1) + 1e-12), n
 
 
-def _trim(audio, sr: int, thr: float = 0.06, pad: float = 0.02):
-    """去掉前後的靜音（低於最大音量 6% 的部分），前後各留 20 毫秒。"""
+def _trim(audio, sr: int, thr: float = 0.06, pad: float = 0.02, head: bool = True, tail: bool = True):
+    """去掉前後的靜音（低於最大音量 6% 的部分），前後各留 20 毫秒。head／tail 設 False 就不動那一頭。"""
     energy, n = _frames(audio, sr)
     idx = (energy > thr * energy.max()).nonzero()[0]
     if not len(idx):
         return audio
-    return audio[max(0, idx[0] * n - int(pad * sr)): min(len(audio), (idx[-1] + 1) * n + int(pad * sr))]
+    lo = max(0, idx[0] * n - int(pad * sr)) if head else 0
+    hi = min(len(audio), (idx[-1] + 1) * n + int(pad * sr)) if tail else len(audio)
+    return audio[lo:hi]
 
 
 def _f0(audio, sr: int):
