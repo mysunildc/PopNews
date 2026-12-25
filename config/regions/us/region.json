@@ -32,6 +32,11 @@
  },
  "voice": {
   "ref_audio": "voice/v2/ref-lively.wav",
+  "engine": "gemini",
+  "gemini_model": "gemini-3.8-flash-tts",
+  "gemini_voice": "Charon",
+  "gemini_style": "Modern American cable news anchor reading the top headlines: brisk, confident and conversational, with natural emphasis on the key words. Not a theatrical or old-fashioned announcer.",
+  "gemini_tempo": 1.0,
   "kokoro_voice": "am_michael",
   "speed": 1.1,
   "tempo": 1.033,

@@ -38,6 +38,15 @@
 - 配音一集約 10～20 分鐘（CPU）。
 - 限制：比對不含聲調，聲調唸錯只能靠信心偏低間接抓到；模型本來就唸不好的音（例：「拳擊」三次都被聽成別的字）重唸也救不了，要靠補錄再訓練。
 
+## 美國版的英文配音
+
+- 流程（`pipeline/tts_en.py`）：英文語音模型唸稿 → Seed-VC 轉成使用者的音色 → 音量修整 → 後製。設定在 `config/regions/us/region.json` 的 `voice`。
+- 誰唸英文由 `engine` 決定。`gemini`（2026-12-26 起）：Gemini 語音模型（`gemini_model`、底聲 `gemini_voice`）照 `gemini_style` 描述的語氣唸，每分鐘約 190 字；使用者說 Kokoro 唸起來像 1950 年代的人，對照試聽四個版本後選這個。沒設 `engine` 就用本機的 Kokoro（每分鐘約 145 字）。
+- 免費額度一天只有 10 次（2026-12-26 實測，台灣時間約 16:00 重算），所以整集一次請 Gemini 唸完，再用語音辨識把音檔切回各段（`pipeline/align_en.py`，在 GPT-SoVITS 的環境跑）。試聽或測試也會用掉同一份額度，一天別超過 10 次。
+- Gemini 唸不出來（忙線、額度用完）或切不準（聽出來的字太少、交界沒有停頓、長度不合理），整集退回 Kokoro，log 會寫「這一集改用 Kokoro」。
+- 送給 Gemini 的只有稿子文字；使用者的聲音不上傳，音色轉換都在本機。
+- 要換語氣改 `gemini_style` 的文字；要回到舊做法把 `engine` 拿掉。
+
 ## 英文縮寫
 
 - 逐字母唸的縮寫（ADR、OTP、CPI）改用美式唸法再轉成使用者音色（`pipeline/acronym_voice.py`，見 `ARCHITECTURE.md` 的 P10）：Kokoro 在英文句子中唸縮寫、Seed-VC 轉成使用者音色、剪下縮寫接進中文句子。

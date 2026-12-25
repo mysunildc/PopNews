@@ -73,10 +73,16 @@ def convert(source: Path, ref: Path, out_dir: Path, extra: list[str]) -> Path:
     env = {**os.environ, "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.run(cmd, cwd=SEEDVC_SRC, env=env, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=VC_TIMEOUT)
-    wavs = sorted(out_dir.glob("*.wav"))
+    wavs = converted(out_dir, source)
     if proc.returncode != 0 or not wavs:
         raise RuntimeError(f"Seed-VC 失敗（exit {proc.returncode}）：{(proc.stderr or proc.stdout)[-800:]}")
     return wavs[0]
+
+
+def converted(out_dir: Path, source: Path) -> list[Path]:
+    """out_dir 裡由 source 轉出來的檔（Seed-VC 的檔名是 vc_<來源檔名>_<參考音>_…）。
+    同一個資料夾可能留著別的來源轉出來的舊檔（原聲檔改過名字），不能拿錯。"""
+    return sorted(out_dir.glob(f"vc_{source.stem}_*.wav"))
 
 
 def run_seedvc(args: list[str]) -> None:
